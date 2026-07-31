@@ -29,7 +29,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 /**
- * Google Play Billing Library 7.x wrapper — iOS 의 [IosIapClient] + Swift `IapBridgeImpl` 와
+ * Google Play Billing Library 8.x wrapper — iOS 의 [IosIapClient] + Swift `IapBridgeImpl` 와
  * 동등한 역할.
  *
  * **결제 흐름** (foreground)
