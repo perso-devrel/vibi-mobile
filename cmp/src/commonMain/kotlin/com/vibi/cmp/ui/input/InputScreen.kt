@@ -129,6 +129,13 @@ fun InputScreen(
                 credits = userMenuState.credits,
             )
 
+            // 서비스(Perso 계정) 크레딧 소진 공지 — GET /credits 응답의 separationAvailable=false
+            // 일 때만 노출. 홈 진입마다 refreshBalance 로 갱신되므로 별도 조회 없음.
+            if (!userMenuState.separationAvailable) {
+                Spacer(Modifier.height(12.dp))
+                ServiceOutOfCreditsNotice()
+            }
+
             // Hero CTA — 화면에 들어오자마자 가장 큰 element 가 "갤러리에서 영상 선택".
             // 카드 전체가 클릭 가능. 영상 선택 후에도 홈 화면을 그대로 유지 — "다른 영상 선택" 으로
             // 변환하지 않는다 (선택 직후엔 로딩 오버레이 → 분리 확인 팝업으로 흐름이 이어짐).
@@ -347,14 +354,23 @@ fun InputScreen(
             title = "Start audio separation?",
             onDismiss = { viewModel.onCancelStartSeparation() },
             primary = {
-                VibiPrimaryButton("Start", onClick = { viewModel.onConfirmStartSeparation() })
+                VibiPrimaryButton(
+                    "Start",
+                    enabled = state.separationServiceAvailable,
+                    onClick = { viewModel.onConfirmStartSeparation() },
+                )
             },
         ) {
             Text(
-                text = if (credits == 1) {
-                    "This will use 1 credit to separate the audio from your video."
+                text = if (state.separationServiceAvailable) {
+                    if (credits == 1) {
+                        "This will use 1 credit to separate the audio from your video."
+                    } else {
+                        "This will use $credits credits to separate the audio from your video."
+                    }
                 } else {
-                    "This will use $credits credits to separate the audio from your video."
+                    // 서비스(Perso) quota 소진 — Start 비활성 사유. 개인 잔액과 무관.
+                    "Separation is temporarily unavailable. Please check back later."
                 },
                 style = typo.bodySm,
                 color = tokens.mutedText,
@@ -707,6 +723,39 @@ private fun PreparingCard(
                 )
             )
         }
+    }
+}
+
+/**
+ * 서비스(Perso 계정) 크레딧 소진 공지. 이 상태에선 새 분리 요청이 실패하므로 시도 전에 메인화면에서
+ * 미리 알린다. 사용자 개인 잔액과 무관한 전역 상태 — [FreeCreditsUsedNote] 와 같은 중립 안내 규약
+ * (CTA·행동 유도 없음).
+ */
+@Composable
+private fun ServiceOutOfCreditsNotice() {
+    val tokens = LocalVibiColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(tokens.gradientPeach.copy(alpha = 0.35f))
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Text(
+            text = "Separation is temporarily unavailable",
+            style = TextStyle(
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+            ),
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "VIBI has used up its service credits for now. Please check back later.",
+            style = TextStyle(
+                fontSize = 12.sp,
+                color = tokens.mutedText,
+            ),
+        )
     }
 }
 

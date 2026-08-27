@@ -56,6 +56,11 @@ class UserMenuViewModel(
         val user: AuthUser?,
         val credits: Int,
         val adReward: AdRewardState = AdRewardState(),
+        /**
+         * 서비스(Perso 계정) quota 가용 여부 — false 면 메인화면에 "서비스 크레딧 소진" 공지.
+         * [CreditStore.separationAvailable] 미러 (fail-open: 조회 실패·미조회 시 true 유지).
+         */
+        val separationAvailable: Boolean = true,
     ) {
         val isAdmin: Boolean get() = user?.isAdmin == true
     }
@@ -93,7 +98,15 @@ class UserMenuViewModel(
         tokenStore.cachedUser,
         creditStore.balance,
         _adReward,
-    ) { user, credits, adReward -> UiState(user = user, credits = credits, adReward = adReward) }
+        creditStore.separationAvailable,
+    ) { user, credits, adReward, separationAvailable ->
+        UiState(
+            user = user,
+            credits = credits,
+            adReward = adReward,
+            separationAvailable = separationAvailable,
+        )
+    }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -101,6 +114,7 @@ class UserMenuViewModel(
                 user = tokenStore.cachedUser.value,
                 credits = creditStore.balance.value,
                 adReward = _adReward.value,
+                separationAvailable = creditStore.separationAvailable.value,
             )
         )
 
@@ -254,7 +268,7 @@ class UserMenuViewModel(
     fun refreshBalance() {
         sessionScope.launch {
             runCatching { bffApi.getCreditBalance() }
-                .onSuccess { resp -> creditStore.setBalance(userSession.current(), resp.balance) }
+                .onSuccess { resp -> creditStore.applyServerBalance(userSession.current(), resp) }
         }
     }
 
@@ -316,7 +330,7 @@ class UserMenuViewModel(
         repeat(attempts) { attempt ->
             val resp = runCatching { bffApi.getCreditBalance() }.getOrNull()
             if (resp != null) {
-                creditStore.setBalance(userSession.current(), resp.balance)
+                creditStore.applyServerBalance(userSession.current(), resp)
                 if (resp.balance > before) return true
             }
             if (attempt < attempts - 1) delay(1_000) // 마지막 시도 뒤에는 불필요한 대기 생략

@@ -42,6 +42,7 @@ import com.vibi.cmp.platform.RuntimeFlags
 import com.vibi.cmp.platform.StemMixerSource
 import com.vibi.cmp.platform.extractAudioPeaks
 import com.vibi.cmp.ui.account.FreeCreditsUsedNote
+import com.vibi.cmp.ui.account.SeparationUnavailableNote
 import com.vibi.cmp.platform.rememberAudioPreviewer
 import com.vibi.cmp.platform.rememberStemMixer
 import com.vibi.cmp.theme.LocalVibiColors
@@ -172,6 +173,10 @@ fun AudioSeparationSheet(
                         // 비용 미리보기 — costPreview null 이면 fetch 미완료, 도착 후 자동 갱신.
                         // 사용자가 Start 누르기 전에 차감액 + 잔액 + 부족 여부를 명시.
                         CostPreviewRow(state.costPreview)
+                        // 서비스(Perso) quota 소진 — canStart 가 차단하는 사유를 설명. 개인 잔액 안내보다 우선.
+                        if (!state.serviceAvailable) {
+                            SeparationUnavailableNote()
+                        }
                         // IAP 미오픈(무료 출시) + 잔액 부족 → 구매 유도 없이 중립 안내만.
                         if (state.costPreview?.sufficient == false && !RuntimeFlags.iapEnabled) {
                             FreeCreditsUsedNote()

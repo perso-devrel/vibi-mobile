@@ -26,6 +26,7 @@ val viewModelModule = module {
             bffBaseUrl = getProperty<String>("bffBaseUrl"),
             separationCancelWarningStore = get(),
             draftDeleteWarningStore = get(),
+            creditStore = get(),
         )
     }
     factory { (projectId: String) ->
@@ -59,6 +60,7 @@ val viewModelModule = module {
             shareSheetLauncher = get(),
             prewarmAssetUpload = get(),
             separationCancelWarningStore = get(),
+            creditStore = get(),
         )
     }
     factory { LoginViewModel(authRepository = get()) }

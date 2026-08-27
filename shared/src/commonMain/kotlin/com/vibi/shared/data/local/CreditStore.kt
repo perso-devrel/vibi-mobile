@@ -1,6 +1,7 @@
 package com.vibi.shared.data.local
 
 import com.russhwolf.settings.Settings
+import com.vibi.shared.data.remote.dto.CreditBalanceResponse
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,6 +29,14 @@ class CreditStore(
     private val _balance = MutableStateFlow(read(userSession.current()))
     val balance: StateFlow<Int> = _balance.asStateFlow()
 
+    /**
+     * 서비스(Perso 계정) quota 가용 여부 — 개인 잔액과 무관한 전역 상태라 user-scoped 영속 없이
+     * 메모리만 유지한다 (계정 전환에도 값 유지가 맞음). false 면 홈 공지 + 분리 시작 게이트 차단.
+     * `GET /credits` 응답을 받는 모든 경로가 [applyServerBalance] 로 잔액과 함께 갱신한다.
+     */
+    private val _separationAvailable = MutableStateFlow(true)
+    val separationAvailable: StateFlow<Boolean> = _separationAvailable.asStateFlow()
+
     init {
         // userId 가 바뀌면 그 계정의 캐시 값으로 swap (BFF 호출 전까지의 stale-while-revalidate).
         userSession.userId
@@ -43,6 +52,15 @@ class CreditStore(
         // 항상 둘 다 반영.
         settings.putInt(keyFor(userId), normalized)
         if (_balance.value != normalized) _balance.value = normalized
+    }
+
+    /**
+     * `GET /credits` 응답 반영 — 잔액과 서비스 가용 플래그를 한 번에. 잔액만 주는 다른 응답
+     * (구매/광고 보상 등) 은 기존 [setBalance] 유지.
+     */
+    fun applyServerBalance(userId: String, resp: CreditBalanceResponse) {
+        setBalance(userId, resp.balance)
+        _separationAvailable.value = resp.separationAvailable
     }
 
     private fun read(userId: String): Int =

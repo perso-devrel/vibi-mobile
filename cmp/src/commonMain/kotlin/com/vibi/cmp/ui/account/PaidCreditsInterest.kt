@@ -26,3 +26,19 @@ fun FreeCreditsUsedNote(modifier: Modifier = Modifier) {
         modifier = modifier,
     )
 }
+
+/**
+ * 서비스(Perso 계정) 크레딧 소진 안내 — [FreeCreditsUsedNote](개인 잔액)와 구별되는 전역 상태.
+ * 분리 시작 sheet/팝업에서 비활성화된 Start 버튼의 사유를 설명한다. 같은 중립 안내 규약 (CTA 없음).
+ */
+@Composable
+fun SeparationUnavailableNote(modifier: Modifier = Modifier) {
+    val typo = LocalVibiTypography.current
+    val tokens = LocalVibiColors.current
+    Text(
+        text = "Separation is temporarily unavailable. Please check back later.",
+        style = typo.bodyMd.copy(fontWeight = FontWeight.SemiBold),
+        color = tokens.onBackgroundPrimary,
+        modifier = modifier,
+    )
+}

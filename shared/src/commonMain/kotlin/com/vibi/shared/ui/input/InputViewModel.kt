@@ -2,6 +2,7 @@ package com.vibi.shared.ui.input
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.vibi.shared.data.local.CreditStore
 import com.vibi.shared.data.local.DraftDeleteWarningStore
 import com.vibi.shared.data.local.SeparationCancelWarningStore
 import com.vibi.shared.domain.error.InsufficientCreditsException
@@ -74,6 +75,11 @@ data class InputUiState(
      */
     val separationCreditCost: Int? = null,
     /**
+     * 확인 팝업 시점의 서비스(Perso 계정) quota 가용 여부 스냅샷 — 개인 잔액과 무관한 전역 상태.
+     * false 면 시작해도 잡이 확정 실패(크레딧 선차감)라 팝업의 Start 를 비활성화하고 사유를 안내.
+     */
+    val separationServiceAvailable: Boolean = true,
+    /**
      * "작업 준비중" 섹션 — 영상 선택 직후 백그라운드로 전체 음원분리가 도는 프로젝트들. drafts 보다
      * 위에 노출되며, 분리가 완료되면 해당 프로젝트가 여기서 빠지고 [drafts] 로 내려간다.
      */
@@ -133,6 +139,8 @@ class InputViewModel constructor(
     private val separationCancelWarningStore: SeparationCancelWarningStore,
     /** "동영상(draft) 삭제" 확인 팝업 "다시 보지 않기" 영속 (계정별). */
     private val draftDeleteWarningStore: DraftDeleteWarningStore,
+    /** 서비스(Perso) quota 가용 플래그 read-only 참조 — 분리 시작 게이트용. */
+    private val creditStore: CreditStore,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(InputUiState())
@@ -239,6 +247,7 @@ class InputViewModel constructor(
                     isPreparing = false,
                     awaitingSeparationConfirm = true,
                     separationCreditCost = credits,
+                    separationServiceAvailable = creditStore.separationAvailable.value,
                 )
             } else {
                 _uiState.value = _uiState.value.copy(
@@ -264,6 +273,8 @@ class InputViewModel constructor(
 
     /** 분리 시작 확인 팝업 "시작" — 영상 길이만큼 크레딧을 소모하고 백그라운드 전체영상 분리를 시작. */
     fun onConfirmStartSeparation() {
+        // UI 는 Start 버튼을 비활성화하지만, 상태 전이 race 대비 이중 방어.
+        if (!_uiState.value.separationServiceAvailable) return
         _uiState.value = _uiState.value.copy(awaitingSeparationConfirm = false)
         onContinue()
     }
@@ -349,6 +360,15 @@ class InputViewModel constructor(
     private fun startWholeVideo(projectId: String) {
         if (!audioExtractor.isSupported) return
         if (separationJobs[projectId]?.isActive == true) return
+        // 서비스(Perso) quota 소진 시 시작 차단 — 잡은 확정 실패인데 크레딧은 선차감되기 때문.
+        // 확인 팝업이 1차로 막지만, Retry(실패 카드) 경로는 여기가 유일한 게이트.
+        if (!creditStore.separationAvailable.value) {
+            setProgress(
+                projectId,
+                SepProgress(0, "Separation is temporarily unavailable. Please check back later.", failed = true),
+            )
+            return
+        }
         // 분리 시작 시점에 알림 권한을 미리 요청 — 완료 시점(=앱을 벗어났을 수 있음)엔 이미 허용 상태가 되도록.
         separationNotifier.requestPermission()
         setProgress(projectId, SepProgress(progress = 0, reason = null))

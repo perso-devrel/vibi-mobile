@@ -66,10 +66,17 @@ data class AudioSeparationUiState(
      * 버튼 노출. 일반 실패 (네트워크/Perso 에러) 와 분리 — 사용자에게 정확한 다음 단계 안내.
      */
     val insufficientCredits: Boolean = false,
+    /**
+     * 서비스(Perso 계정) quota 가용 여부 — 개인 잔액([costPreview])과 무관한 전역 상태.
+     * sheet 생성 시점의 [com.vibi.shared.data.local.CreditStore.separationAvailable] 스냅샷.
+     * false 면 시작해도 잡이 실패하므로 [canStart] 를 차단하고 UI 가 안내 문구를 띄운다.
+     */
+    val serviceAvailable: Boolean = true,
 ) {
     val canStart: Boolean
         get() = step == AudioSeparationStep.SETUP &&
             numberOfSpeakers in 1..10 &&
+            serviceAvailable &&
             // costPreview 가 still null 이면 일단 허용 (fetch 미완료 사이의 startup race — BFF 가
             // 권위 검증 후 402 매핑되어 충전 UI 로 자연 폴백). sufficient=false 가 명시되면 차단.
             (costPreview?.sufficient != false)

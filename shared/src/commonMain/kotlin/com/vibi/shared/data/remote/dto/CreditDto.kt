@@ -2,10 +2,17 @@ package com.vibi.shared.data.remote.dto
 
 import kotlinx.serialization.Serializable
 
-/** GET /api/v2/credits 응답 — 현재 잔액. */
+/**
+ * GET /api/v2/credits 응답.
+ *
+ * - [balance] — 현재 잔액.
+ * - [separationAvailable] — 서비스(Perso 계정) quota 소진 여부. false 면 메인화면에
+ *   "서비스 크레딧 소진" 공지 표시. 구 BFF 응답에는 없으므로 default true (fail-open).
+ */
 @Serializable
 data class CreditBalanceResponse(
     val balance: Int,
+    val separationAvailable: Boolean = true,
 )
 
 /**

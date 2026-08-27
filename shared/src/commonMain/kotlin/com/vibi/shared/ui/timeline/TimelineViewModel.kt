@@ -8,6 +8,7 @@ import com.vibi.shared.platform.currentTimeMillis
 import kotlin.math.abs
 import kotlin.math.roundToLong
 import kotlin.uuid.Uuid
+import com.vibi.shared.data.local.CreditStore
 import com.vibi.shared.data.local.SeparationCancelWarningStore
 import com.vibi.shared.domain.model.AutoJobStatus
 import com.vibi.shared.domain.model.Stem
@@ -272,6 +273,8 @@ class TimelineViewModel constructor(
     private val prewarmAssetUpload: PrewarmAssetUploadUseCase,
     /** "음원분리 취소" 경고 "다시 보지 않기" 영속 — 입력 화면 취소 경로와 공유 (계정별). */
     private val separationCancelWarningStore: SeparationCancelWarningStore,
+    /** 서비스(Perso) quota 가용 플래그 read-only 참조 — 분리 시작 게이트용. */
+    private val creditStore: CreditStore,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TimelineUiState(projectId = projectId))
@@ -2929,6 +2932,12 @@ class TimelineViewModel constructor(
 
     private fun startBgmBackgroundRemoval(clipId: String) {
         val clip = _uiState.value.bgmClips.firstOrNull { it.id == clipId } ?: return
+        // 서비스(Perso) quota 소진 시 시작 자체를 차단 — 잡은 확정 실패인데 크레딧은 선차감되기 때문.
+        // 기존 Failed 진행 UI 로 사유를 안내한다 (별도 prompt 플럼빙 없이).
+        if (!creditStore.separationAvailable.value) {
+            setRemovalProgress(clipId, BgmRemovalProgress.Failed(ERROR_SEPARATION_SERVICE_UNAVAILABLE))
+            return
+        }
         setRemovalProgress(clipId, BgmRemovalProgress.Processing)
         // 분리 시작 시 해당 BGM 선택 해제 — 처리 중엔 재선택/트림 불가(위치 드래그는 유지). 선택된 채
         // 멈춰 trim 핸들이 떠 있던 것 방지.
@@ -3215,6 +3224,7 @@ class TimelineViewModel constructor(
                 segmentId = segmentId,
                 rangeStartMs = rangeStart,
                 rangeEndMs = rangeEnd,
+                serviceAvailable = creditStore.separationAvailable.value,
             ),
             showAudioSeparationSheet = true,
             isPlaying = false,
@@ -4097,6 +4107,10 @@ class TimelineViewModel constructor(
         const val MIN_RANGE_MS = SplitSegmentUseCase.MIN_RANGE_MS
         private const val HTTP_NOT_FOUND = 404
         private const val ERROR_SEPARATION_GENERIC = "Separation failed"
+
+        /** 서비스(Perso 계정) quota 소진으로 시작을 차단했을 때의 사용자 안내. */
+        private const val ERROR_SEPARATION_SERVICE_UNAVAILABLE =
+            "Separation is temporarily unavailable. Please check back later."
         // 잡 시작 자체가 실패한 경우(로컬 추출은 성공, 남은 실패 지점은 서버 도달뿐) — 거의 항상
         // 연결/서버 문제라 재시도 안내를 명시. handleSeparationFailure 가 그대로 sheet 에 노출.
         private const val ERROR_SEPARATION_START_NETWORK =

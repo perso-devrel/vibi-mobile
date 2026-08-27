@@ -51,7 +51,7 @@ class CreditPurchaseService(
 
     private suspend fun refreshBalanceQuietly() {
         runCatching { bffApi.getCreditBalance() }
-            .onSuccess { resp -> creditStore.setBalance(userSession.current(), resp.balance) }
+            .onSuccess { resp -> creditStore.applyServerBalance(userSession.current(), resp) }
     }
 
     /** 로그아웃 상태에서 reconciler 가 BFF 를 호출하지 않도록 표시하는 sentinel. */

@@ -100,7 +100,7 @@ class AudioSeparationRepositoryImpl(
         val store = creditStore ?: return
         val session = userSession ?: return
         runCatching { api.getCreditBalance() }
-            .onSuccess { store.setBalance(session.current(), it.balance) }
+            .onSuccess { store.applyServerBalance(session.current(), it) }
     }
 
     /**
