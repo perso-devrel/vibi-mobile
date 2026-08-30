@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vibi.shared.data.repository.AuthRepository
 import com.vibi.shared.data.repository.SignInTimeoutException
+import com.vibi.shared.domain.error.RecentlyDeletedAccountException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -51,10 +52,14 @@ class LoginViewModel(
                 // 노출하지 않고 일반 메시지로.
                 onFailure = { e ->
                     _state.value = UiState.Error(
-                        if (e is SignInTimeoutException) {
-                            "Sign-in is taking too long. Please check your connection and try again."
-                        } else {
-                            "Sign-in failed"
+                        when {
+                            e is SignInTimeoutException ->
+                                "Sign-in is taking too long. Please check your connection and try again."
+                            // 탈퇴 후 30일 재가입 차단 (BFF 403 recently_deleted) — 일반 실패와
+                            // 구분해 정확한 사유를 안내. 30일은 BFF REJOIN_BLOCK 과 동기.
+                            e is RecentlyDeletedAccountException ->
+                                "This account was recently deleted. You can sign up again 30 days after deletion."
+                            else -> "Sign-in failed"
                         }
                     )
                 },

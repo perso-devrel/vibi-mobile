@@ -5,13 +5,16 @@ import com.vibi.shared.data.local.UserSession
 import com.vibi.shared.data.local.extractJwtSubject
 import com.vibi.shared.data.remote.api.BffApi
 import com.vibi.shared.data.remote.dto.AuthResponseDto
+import com.vibi.shared.data.remote.dto.BffErrorResponse
 import com.vibi.shared.data.remote.dto.LinkResponseDto
 import com.vibi.shared.data.remote.dto.LinkedIdentityDto
+import com.vibi.shared.domain.error.RecentlyDeletedAccountException
 import com.vibi.shared.domain.model.AuthUser
 import com.vibi.shared.domain.model.IdentityProvider
 import com.vibi.shared.domain.model.LinkedIdentity
 import com.vibi.shared.platform.AppleSignInClient
 import com.vibi.shared.platform.GoogleSignInClient
+import io.ktor.client.call.body
 import io.ktor.client.plugins.ClientRequestException
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
@@ -55,17 +58,33 @@ class AuthRepository(
 
     suspend fun signInWithGoogle(): Result<AuthUser> = runCatching {
         val idToken = awaitNativeSignIn { googleSignInClient.signIn() }
-        val resp = bffApi.exchangeGoogleIdToken(idToken)
+        val resp = exchangeMappingAuthErrors { bffApi.exchangeGoogleIdToken(idToken) }
         finalizeSession(resp)
         resp.user.toDomain().also { tokenStore.saveUser(it) }
     }
 
     suspend fun signInWithApple(): Result<AuthUser> = runCatching {
         val payload = awaitNativeSignIn { appleSignInClient.signIn() }
-        val resp = bffApi.exchangeAppleIdToken(payload.idToken, payload.fullName)
+        val resp = exchangeMappingAuthErrors { bffApi.exchangeAppleIdToken(payload.idToken, payload.fullName) }
         finalizeSession(resp)
         resp.user.toDomain().also { tokenStore.saveUser(it) }
     }
+
+    /**
+     * BFF 토큰 교환의 정책성 거절을 typed exception 으로 변환 — 403 `recently_deleted`
+     * (탈퇴 후 30일 재가입 차단) 는 [RecentlyDeletedAccountException] 으로, 그 외는 원본 유지.
+     * LoginViewModel 이 일반 실패와 구분해 정확한 안내를 띄운다.
+     */
+    private suspend fun exchangeMappingAuthErrors(block: suspend () -> AuthResponseDto): AuthResponseDto =
+        try {
+            block()
+        } catch (e: ClientRequestException) {
+            if (e.response.status == HttpStatusCode.Forbidden) {
+                val body = runCatching { e.response.body<BffErrorResponse>() }.getOrNull()
+                if (body?.error == "recently_deleted") throw RecentlyDeletedAccountException()
+            }
+            throw e
+        }
 
     /**
      * 네이티브 sign-in 콜백을 [NATIVE_SIGN_IN_TIMEOUT_MS] backstop 으로 감싼다. 시한 내

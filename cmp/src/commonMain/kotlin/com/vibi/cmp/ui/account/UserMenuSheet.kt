@@ -186,8 +186,11 @@ fun UserMenuSheet(
             // 실제 동작과 일치시킨 고지(App Store 5.1.1 투명성): BFF 가 서버 계정을 영구
             // 삭제하고 이 기기 세션을 종료한다. 로컬 프로젝트 row 는 userId 격리로 더는
             // 접근 불가(같은 계정 재로그인 불가)하므로 "기기에서 삭제"로 단정하지 않는다.
+            // 30일 재가입 차단(BFF REJOIN_BLOCK)도 삭제 전에 미리 고지 — 로그인 화면에서
+            // 뒤늦게 알게 되는 사고 방지.
             Text(
-                "Your account will be permanently deleted and you'll be signed out. This can't be undone.",
+                "Your account will be permanently deleted and you'll be signed out. This can't be undone. " +
+                    "You won't be able to sign up again with this account for 30 days.",
                 style = typo.bodySm,
                 color = tokens.mutedText,
             )
