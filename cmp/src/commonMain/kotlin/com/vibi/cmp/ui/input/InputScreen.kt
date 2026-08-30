@@ -750,7 +750,7 @@ private fun ServiceOutOfCreditsNotice() {
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "VIBI has used up its service credits for now. Please check back later.",
+            text = "VIBI is running low on service credits. Please check back later.",
             style = TextStyle(
                 fontSize = 12.sp,
                 color = tokens.mutedText,

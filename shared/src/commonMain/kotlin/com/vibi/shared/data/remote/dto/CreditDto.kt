@@ -6,8 +6,9 @@ import kotlinx.serialization.Serializable
  * GET /api/v2/credits 응답.
  *
  * - [balance] — 현재 잔액.
- * - [separationAvailable] — 서비스(Perso 계정) quota 소진 여부. false 면 메인화면에
- *   "서비스 크레딧 소진" 공지 표시. 구 BFF 응답에는 없으므로 default true (fail-open).
+ * - [separationAvailable] — 서비스(Perso 계정) quota 가용 여부. 잔여가 BFF 예비분 임계값
+ *   이하로 떨어지면 false — 메인화면 공지 + 분리 시작 차단. 구 BFF 응답에는 없으므로
+ *   default true (fail-open).
  */
 @Serializable
 data class CreditBalanceResponse(
