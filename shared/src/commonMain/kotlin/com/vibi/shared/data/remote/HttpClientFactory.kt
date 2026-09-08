@@ -16,15 +16,20 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.contentType
+import com.vibi.shared.platform.appVersionName
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 
 expect fun createPlatformHttpClient(block: HttpClientConfig<*>.() -> Unit): HttpClient
 
+/** 앱 마케팅 버전을 싣는 요청 헤더 — BFF 가 최소 지원 버전 비교에 사용. */
+const val HEADER_APP_VERSION = "X-App-Version"
+
 /**
  * @param tokenProvider 매 요청 시 호출되어 Authorization 헤더에 박을 JWT 를 반환. null 이면 헤더 생략.
  * @param onUnauthorized 인증 요청(auth 엔드포인트 제외)의 401 시 1회 호출 — 세션 만료 신호(상세는 아래 구현 주석).
+ * @param onUpgradeRequired BFF 가 최소 지원 버전 미만이라 426 을 반환했을 때 호출 — 강제 업데이트 신호.
  */
 fun createBffHttpClient(
     baseUrl: String,
@@ -33,6 +38,7 @@ fun createBffHttpClient(
     enableLogging: Boolean = false,
     tokenProvider: () -> String? = { null },
     onUnauthorized: () -> Unit = {},
+    onUpgradeRequired: () -> Unit = {},
 ): HttpClient =
     createPlatformHttpClient {
         expectSuccess = true
@@ -44,6 +50,11 @@ fun createBffHttpClient(
             handleResponseExceptionWithRequest { cause, request ->
                 if (cause.isUnauthorized() && !request.url.encodedPath.contains("/auth/")) {
                     onUnauthorized()
+                }
+                // 426 = 이 앱 버전은 더 이상 지원하지 않음. auth 포함 모든 경로에서 발생하며,
+                // 재시도해도 통과할 수 없으므로 UI 를 업데이트 안내로 덮는다.
+                if (cause.isUpgradeRequired()) {
+                    onUpgradeRequired()
                 }
             }
         }
@@ -94,9 +105,15 @@ fun createBffHttpClient(
             }
         }
 
+        // 번들에서 한 번만 읽어 매 요청 헤더로 재사용 — 런타임에 변하지 않는 값.
+        val appVersion = appVersionName()
+
         defaultRequest {
             url(baseUrl)
             contentType(ContentType.Application.Json)
+            // BFF 최소 지원 버전 게이트의 입력. 이 헤더가 없는 요청은 헤더 도입 이전(1.0.x)
+            // 클라이언트로 간주된다.
+            header(HEADER_APP_VERSION, appVersion)
             tokenProvider()?.let { jwt ->
                 header(HttpHeaders.Authorization, "Bearer $jwt")
             }

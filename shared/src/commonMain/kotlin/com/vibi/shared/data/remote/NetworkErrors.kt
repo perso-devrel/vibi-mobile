@@ -15,6 +15,13 @@ fun Throwable.isUnauthorized(): Boolean =
     this is ClientRequestException && response.status == HttpStatusCode.Unauthorized
 
 /**
+ * 426 Upgrade Required 여부 — BFF 가 `X-App-Version` 을 최소 지원 버전과 비교해 구버전 클라이언트를
+ * 막을 때 쓰는 상태. 4xx 라 expectSuccess 가 ClientRequestException 으로 던진다.
+ */
+fun Throwable.isUpgradeRequired(): Boolean =
+    this is ClientRequestException && response.status == HttpStatusCode.UpgradeRequired
+
+/**
  * 장시간 폴링 루프가 단발 네트워크 블립으로 전체 잡을 실패시키지 않도록, 연속 실패를 이 횟수까지
  * 백오프하며 허용한다(초과 시 비로소 throw). HTTP 레이어의 HttpRequestRetry(요청당 재시도)와
  * 합쳐 일시 끊김/서버 cold-start 5xx 를 견딘다.
