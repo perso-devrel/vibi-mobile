@@ -81,6 +81,12 @@ data class InputUiState(
      */
     val separationServiceAvailable: Boolean = true,
     /**
+     * 서비스(Perso 계정) quota 소진으로 영상 선택 자체를 막아야 하는지. 분리 지원 플랫폼에서만 true —
+     * 미지원 플랫폼은 선택 시점에 분리를 시작하지 않으므로(타임라인 진입 후 시트에서 별도 게이트)
+     * 여기서 막지 않는다.
+     */
+    val videoPickBlocked: Boolean = false,
+    /**
      * "작업 준비중" 섹션 — 영상 선택 직후 백그라운드로 전체 음원분리가 도는 프로젝트들. drafts 보다
      * 위에 노출되며, 분리가 완료되면 해당 프로젝트가 여기서 빠지고 [drafts] 로 내려간다.
      */
@@ -176,6 +182,15 @@ class InputViewModel constructor(
         // 7일 미접근 drafts cleanup. 실패해도 목록 observe 는 진행.
         viewModelScope.launch { runCatching { expireOldDrafts() } }
 
+        // 서비스(Perso) quota 소진 시 Hero CTA(영상 선택)부터 막는다 — 선택 → 분리 확인 팝업까지
+        // 진행한 뒤 거절당하면 개인 잔액 문제로 오해하기 때문.
+        creditStore.separationAvailable
+            .onEach { available ->
+                val blocked = !available && audioExtractor.isSupported
+                _uiState.update { it.copy(videoPickBlocked = blocked) }
+            }
+            .launchIn(viewModelScope)
+
         // projects(영속) + 분리 진행(in-memory) + 썸네일을 합쳐 preparing/drafts 로 분리한다.
         // 분리 진행 map 에 있으면 "작업 준비중", 없으면 기존 "이어서 작업"(drafts).
         combine(
@@ -219,6 +234,8 @@ class InputViewModel constructor(
     }
 
     fun onVideoPicked(uri: String) {
+        // UI 는 Hero CTA 를 비활성화하지만, 상태 전이 race·타 진입점 대비 이중 방어.
+        if (_uiState.value.videoPickBlocked) return
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isPreparing = true)
 

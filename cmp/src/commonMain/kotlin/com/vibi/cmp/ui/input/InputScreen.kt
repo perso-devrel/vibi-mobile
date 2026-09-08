@@ -141,6 +141,9 @@ fun InputScreen(
             // 카드 전체가 클릭 가능. 영상 선택 후에도 홈 화면을 그대로 유지 — "다른 영상 선택" 으로
             // 변환하지 않는다 (선택 직후엔 로딩 오버레이 → 분리 확인 팝업으로 흐름이 이어짐).
             Spacer(Modifier.height(16.dp))
+            // 서비스(Perso) quota 소진 시 영상 선택부터 차단 — 선택·로딩을 거쳐 확인 팝업에서
+            // 거절당하면 개인 잔액 문제로 오해하기 때문. 사유는 위 배너 + 카드 부제로 안내.
+            val pickBlocked = state.videoPickBlocked
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -154,7 +157,10 @@ fun InputScreen(
                             )
                         )
                     )
-                    .clickable { pickLauncher() }
+                    // 비활성 표현은 카드 전체 alpha 가 아니라 스크림 — 차단 사유 문구까지 흐려져
+                    // 정작 읽어야 할 때 안 읽히는 것 방지.
+                    .then(if (pickBlocked) Modifier.background(Color(0x66000000)) else Modifier)
+                    .clickable(enabled = !pickBlocked) { pickLauncher() }
                     .padding(28.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -190,10 +196,14 @@ fun InputScreen(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Keep the video. Remove the noise.",
+                        text = if (pickBlocked) {
+                            ServiceCreditNotice.SHORT
+                        } else {
+                            "Keep the video. Remove the noise."
+                        },
                         style = TextStyle(
                             fontSize = 13.sp,
-                            color = Color(0xCCFFFFFF),
+                            color = if (pickBlocked) Color.White else Color(0xCCFFFFFF),
                         )
                     )
                 }
