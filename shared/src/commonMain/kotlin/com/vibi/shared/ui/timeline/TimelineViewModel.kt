@@ -9,6 +9,7 @@ import kotlin.math.abs
 import kotlin.math.roundToLong
 import kotlin.uuid.Uuid
 import com.vibi.shared.data.local.CreditStore
+import com.vibi.shared.ui.credits.ServiceCreditNotice
 import com.vibi.shared.data.local.SeparationCancelWarningStore
 import com.vibi.shared.domain.model.AutoJobStatus
 import com.vibi.shared.domain.model.Stem
@@ -4109,8 +4110,7 @@ class TimelineViewModel constructor(
         private const val ERROR_SEPARATION_GENERIC = "Separation failed"
 
         /** 서비스(Perso 계정) quota 소진으로 시작을 차단했을 때의 사용자 안내. */
-        private const val ERROR_SEPARATION_SERVICE_UNAVAILABLE =
-            "Separation is temporarily unavailable. Please check back later."
+        private const val ERROR_SEPARATION_SERVICE_UNAVAILABLE = ServiceCreditNotice.SHORT
         // 잡 시작 자체가 실패한 경우(로컬 추출은 성공, 남은 실패 지점은 서버 도달뿐) — 거의 항상
         // 연결/서버 문제라 재시도 안내를 명시. handleSeparationFailure 가 그대로 sheet 에 노출.
         private const val ERROR_SEPARATION_START_NETWORK =

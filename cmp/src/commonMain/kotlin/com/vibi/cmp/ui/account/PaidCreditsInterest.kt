@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import com.vibi.cmp.theme.LocalVibiColors
 import com.vibi.cmp.theme.LocalVibiTypography
+import com.vibi.shared.ui.credits.ServiceCreditNotice
 
 /**
  * 무료 분리 체험량을 모두 사용했을 때, 잔액 부족 화면에 표시하는 중립 안내.
@@ -30,13 +31,14 @@ fun FreeCreditsUsedNote(modifier: Modifier = Modifier) {
 /**
  * 서비스(Perso 계정) 크레딧 소진 안내 — [FreeCreditsUsedNote](개인 잔액)와 구별되는 전역 상태.
  * 분리 시작 sheet/팝업에서 비활성화된 Start 버튼의 사유를 설명한다. 같은 중립 안내 규약 (CTA 없음).
+ * 문구는 개인 잔액 부족으로 오해받지 않도록 [ServiceCreditNotice] 한 곳에서 관리.
  */
 @Composable
 fun SeparationUnavailableNote(modifier: Modifier = Modifier) {
     val typo = LocalVibiTypography.current
     val tokens = LocalVibiColors.current
     Text(
-        text = "Separation is temporarily unavailable. Please check back later.",
+        text = ServiceCreditNotice.BODY,
         style = typo.bodyMd.copy(fontWeight = FontWeight.SemiBold),
         color = tokens.onBackgroundPrimary,
         modifier = modifier,

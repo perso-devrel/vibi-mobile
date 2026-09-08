@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.vibi.shared.data.local.CreditStore
 import com.vibi.shared.data.local.DraftDeleteWarningStore
 import com.vibi.shared.data.local.SeparationCancelWarningStore
+import com.vibi.shared.ui.credits.ServiceCreditNotice
 import com.vibi.shared.domain.error.InsufficientCreditsException
 import com.vibi.shared.domain.model.AutoJobStatus
 import com.vibi.shared.domain.model.EditProject
@@ -365,7 +366,7 @@ class InputViewModel constructor(
         if (!creditStore.separationAvailable.value) {
             setProgress(
                 projectId,
-                SepProgress(0, "Separation is temporarily unavailable. Please check back later.", failed = true),
+                SepProgress(0, ServiceCreditNotice.SHORT, failed = true),
             )
             return
         }

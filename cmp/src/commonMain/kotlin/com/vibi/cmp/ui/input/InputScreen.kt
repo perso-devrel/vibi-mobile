@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
 import com.vibi.cmp.platform.rememberMediaPickerLauncher
+import com.vibi.shared.ui.credits.ServiceCreditNotice
 import com.vibi.cmp.theme.LocalVibiColors
 import com.vibi.cmp.theme.LocalVibiTypography
 import com.vibi.cmp.theme.VibiSpacing
@@ -370,7 +371,7 @@ fun InputScreen(
                     }
                 } else {
                     // 서비스(Perso) quota 소진 — Start 비활성 사유. 개인 잔액과 무관.
-                    "Separation is temporarily unavailable. Please check back later."
+                    ServiceCreditNotice.BODY
                 },
                 style = typo.bodySm,
                 color = tokens.mutedText,
@@ -742,7 +743,7 @@ private fun ServiceOutOfCreditsNotice() {
             .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Text(
-            text = "Separation is temporarily unavailable",
+            text = ServiceCreditNotice.TITLE,
             style = TextStyle(
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -750,7 +751,7 @@ private fun ServiceOutOfCreditsNotice() {
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "VIBI is running low on service credits. Please check back later.",
+            text = ServiceCreditNotice.BODY,
             style = TextStyle(
                 fontSize = 12.sp,
                 color = tokens.mutedText,
