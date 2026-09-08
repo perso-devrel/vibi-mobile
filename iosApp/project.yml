@@ -43,7 +43,7 @@ targets:
     info:
       path: iosApp/Info.plist
       properties:
-        CFBundleShortVersionString: "1.0.2"
+        CFBundleShortVersionString: "1.1.0"
         # CFBundleVersion(빌드 번호)은 CI 에서 ci_scripts/ci_pre_xcodebuild.sh 가 $CI_BUILD_NUMBER
         # 로 덮어쓴다. 여기 값은 로컬 빌드 전용 placeholder.
         CFBundleVersion: "1"
