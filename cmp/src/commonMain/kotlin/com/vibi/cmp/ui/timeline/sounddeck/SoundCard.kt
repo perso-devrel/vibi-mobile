@@ -136,7 +136,7 @@ fun SoundCard(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Edit,
-                            contentDescription = "Rename",
+                            contentDescription = "이름 변경",
                             tint = tokens.onBackgroundPrimary.copy(alpha = 0.7f),
                             modifier = Modifier.size(VibiSpacing.base),
                         )
@@ -153,7 +153,7 @@ fun SoundCard(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                            contentDescription = "Volume",
+                            contentDescription = "음량",
                             tint = tokens.onBackgroundPrimary.copy(alpha = if (expanded) 1f else 0.35f),
                             modifier = Modifier.size(VibiSpacing.base),
                         )
@@ -169,7 +169,7 @@ fun SoundCard(
                     Icon(
                         imageVector = if (isPreviewing) Icons.Filled.Pause
                                       else Icons.Filled.PlayArrow,
-                        contentDescription = if (isPreviewing) "Stop" else "Play",
+                        contentDescription = if (isPreviewing) "미리듣기 정지" else "미리듣기 재생",
                         tint = tokens.onBackgroundPrimary,
                     )
                 }
@@ -183,7 +183,7 @@ fun SoundCard(
                     modifier = Modifier.alpha(if (disabled) 0.4f else 1f),
                 ) {
                     Text(
-                        "Volume",
+                        "음량",
                         modifier = Modifier.width(VibiSpacing.xxl),
                         style = typo.bodySm,
                         color = tokens.mutedText,

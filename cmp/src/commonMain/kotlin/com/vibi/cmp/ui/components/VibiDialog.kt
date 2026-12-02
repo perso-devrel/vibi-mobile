@@ -77,11 +77,11 @@ fun VibiDialog(
                     )
                     IconButton(
                         onClick = onDismiss,
-                        modifier = Modifier.size(VibiSpacing.lg),
+                        modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Close,
-                            contentDescription = "Close",
+                            contentDescription = "닫기",
                             tint = tokens.mutedText,
                         )
                     }

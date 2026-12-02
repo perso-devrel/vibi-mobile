@@ -12,6 +12,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -69,6 +74,7 @@ import com.vibi.shared.platform.formatTimestamp
 import com.vibi.shared.ui.input.DraftSummary
 import com.vibi.shared.ui.input.InputViewModel
 import com.vibi.shared.ui.input.PreparingSummary
+import com.vibi.shared.ui.input.VideoPreparationStage
 import com.vibi.shared.ui.timeline.localizeProgressReason
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -147,7 +153,7 @@ fun InputScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(240.dp)
+                    .heightIn(min = 240.dp)
                     .clip(RoundedCornerShape(24.dp))
                     .background(
                         Brush.linearGradient(
@@ -160,7 +166,7 @@ fun InputScreen(
                     // 비활성 표현은 카드 전체 alpha 가 아니라 스크림 — 차단 사유 문구까지 흐려져
                     // 정작 읽어야 할 때 안 읽히는 것 방지.
                     .then(if (pickBlocked) Modifier.background(Color(0x66000000)) else Modifier)
-                    .clickable(enabled = !pickBlocked) { pickLauncher() }
+                    .clickable(enabled = !pickBlocked, role = Role.Button) { pickLauncher() }
                     .padding(28.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -178,6 +184,7 @@ fun InputScreen(
                     ) {
                         Text(
                             text = "▶",
+                            modifier = Modifier.clearAndSetSemantics {},
                             style = TextStyle(
                                 fontSize = 30.sp,
                                 color = Color.White,
@@ -187,7 +194,7 @@ fun InputScreen(
                     }
                     Spacer(Modifier.height(18.dp))
                     Text(
-                        text = "Choose a video",
+                        text = "영상 선택",
                         style = TextStyle(
                             fontSize = 22.sp,
                             fontWeight = FontWeight.Bold,
@@ -199,7 +206,7 @@ fun InputScreen(
                         text = if (pickBlocked) {
                             ServiceCreditNotice.SHORT
                         } else {
-                            "Keep the video. Remove the noise."
+                            "영상에서 목소리와 배경음을 분리해 보세요."
                         },
                         style = TextStyle(
                             fontSize = 13.sp,
@@ -231,7 +238,7 @@ fun InputScreen(
             if (state.preparing.isNotEmpty()) {
                 Spacer(Modifier.height(20.dp))
                 Text(
-                    text = "Preparing",
+                    text = "분리 중인 영상",
                     style = TextStyle(
                         fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -240,7 +247,7 @@ fun InputScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Separating audio. We'll have it ready soon.",
+                    text = "소리 분리가 끝나면 편집할 수 있어요.",
                     style = TextStyle(
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -274,7 +281,7 @@ fun InputScreen(
             if (state.drafts.isNotEmpty()) {
                 Spacer(Modifier.height(20.dp))
                 Text(
-                    text = "Drafts",
+                    text = "편집 중인 영상",
                     style = TextStyle(
                         fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -283,7 +290,7 @@ fun InputScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Drafts are kept for 7 days.",
+                    text = "편집 중인 영상은 7일간 보관해요.",
                     style = TextStyle(
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -317,10 +324,7 @@ fun InputScreen(
       }
     }
 
-    // 영상 선택 직후 대기 오버레이 — 메타데이터 추출 + 검증 + 분리 비용(BFF /credits/cost) 조회가
-    // 끝나 "Start audio separation?" 팝업이 뜰 때까지 화면 전체를 덮는 로딩바. 그 사이 카드 재탭을
-    // 막기 위해 scrim 이 입력을 소비한다(ripple 없이).
-    if (state.isPreparing) {
+    state.videoPreparationStage?.let { stage ->
         val tokens = LocalVibiColors.current
         Box(
             modifier = Modifier
@@ -332,14 +336,27 @@ fun InputScreen(
                 ) {},
             contentAlignment = Alignment.Center,
         ) {
-            LinearProgressIndicator(
-                modifier = Modifier
-                    .fillMaxWidth(0.6f)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp)),
-                color = tokens.accent,
-                trackColor = tokens.onBackgroundPrimary.copy(alpha = 0.22f),
-            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(VibiSpacing.sm),
+            ) {
+                Text(
+                    text = when (stage) {
+                        VideoPreparationStage.CHECKING_VIDEO -> "영상 확인 중"
+                        VideoPreparationStage.CHECKING_SEPARATION_COST -> "분리 비용 확인 중"
+                    },
+                    style = LocalVibiTypography.current.bodyMd,
+                    color = tokens.onBackgroundPrimary,
+                )
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth(0.6f)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp)),
+                    color = tokens.accent,
+                    trackColor = tokens.onBackgroundPrimary.copy(alpha = 0.22f),
+                )
+            }
         }
     }
 
@@ -362,11 +379,11 @@ fun InputScreen(
         val tokens = LocalVibiColors.current
         val typo = LocalVibiTypography.current
         VibiDialog(
-            title = "Start audio separation?",
+            title = "이 영상의 소리를 분리할까요?",
             onDismiss = { viewModel.onCancelStartSeparation() },
             primary = {
                 VibiPrimaryButton(
-                    "Start",
+                    "분리 시작",
                     enabled = state.separationServiceAvailable,
                     onClick = { viewModel.onConfirmStartSeparation() },
                 )
@@ -374,11 +391,7 @@ fun InputScreen(
         ) {
             Text(
                 text = if (state.separationServiceAvailable) {
-                    if (credits == 1) {
-                        "This will use 1 credit to separate the audio from your video."
-                    } else {
-                        "This will use $credits credits to separate the audio from your video."
-                    }
+                    "소리를 분리하는 데 ${credits}크레딧을 사용해요."
                 } else {
                     // 서비스(Perso) quota 소진 — Start 비활성 사유. 개인 잔액과 무관.
                     ServiceCreditNotice.BODY
@@ -397,11 +410,11 @@ fun InputScreen(
         var dontShowAgain by remember(projectId) { mutableStateOf(false) }
         // 우측 상단 X = 기존 "Keep processing" 과 동일하게 그냥 닫기(폴링 유지).
         VibiDialog(
-            title = "Stop audio separation?",
+            title = "소리 분리를 중단할까요?",
             onDismiss = { cancelWarnProjectId = null },
             primary = {
                 VibiPrimaryButton(
-                    "Stop separation",
+                    "분리 중단",
                     destructive = true,
                     onClick = {
                         if (dontShowAgain) viewModel.setSkipSeparationCancelWarning(true)
@@ -412,8 +425,8 @@ fun InputScreen(
             },
         ) {
             Text(
-                "Separation will stop and this project will be removed. " +
-                    "Credits already used won't be refunded.",
+                "분리를 중단하면 이 프로젝트가 삭제돼요. " +
+                    "이미 사용한 크레딧은 환불되지 않아요.",
                 style = typo.bodySm,
                 color = tokens.mutedText,
             )
@@ -430,7 +443,7 @@ fun InputScreen(
                     ),
                 )
                 Text(
-                    "Don't show this again",
+                    "다시 보지 않기",
                     style = typo.bodySm,
                     color = tokens.onBackgroundPrimary,
                 )
@@ -445,11 +458,11 @@ fun InputScreen(
         val typo = LocalVibiTypography.current
         var dontShowAgain by remember(projectId) { mutableStateOf(false) }
         VibiDialog(
-            title = "Delete this video?",
+            title = "이 영상을 삭제할까요?",
             onDismiss = { deleteWarnProjectId = null },
             primary = {
                 VibiPrimaryButton(
-                    "Delete",
+                    "삭제",
                     destructive = true,
                     onClick = {
                         if (dontShowAgain) viewModel.setSkipDraftDeleteWarning(true)
@@ -460,7 +473,7 @@ fun InputScreen(
             },
         ) {
             Text(
-                "This video and all of its edits will be deleted. This can't be undone.",
+                "이 영상과 편집 내용이 함께 삭제돼요. 삭제한 뒤에는 복구할 수 없어요.",
                 style = typo.bodySm,
                 color = tokens.mutedText,
             )
@@ -477,7 +490,7 @@ fun InputScreen(
                     ),
                 )
                 Text(
-                    "Don't show this again",
+                    "다시 보지 않기",
                     style = typo.bodySm,
                     color = tokens.onBackgroundPrimary,
                 )
@@ -501,7 +514,7 @@ private fun DraftCard(
     val titleText = draft.title?.takeIf { it.isNotBlank() }
         ?: formatTimestamp(draft.createdAt)
     val now = currentTimeMillis()
-    val relative = "Last edited " + formatRelative(draft.updatedAt, now)
+    val relative = "마지막 편집 · " + formatRelative(draft.updatedAt, now)
 
     Box(
         modifier = Modifier
@@ -585,14 +598,15 @@ private fun DraftCard(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(6.dp)
-                .size(24.dp)
+                .size(48.dp)
                 .clip(CircleShape)
-                .background(Color(0x66000000))
-                .clickable(onClick = onDelete),
+                .clickable(role = Role.Button, onClick = onDelete)
+                .semantics { contentDescription = "편집 중인 영상 삭제" },
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = "✕",
+                modifier = Modifier.background(Color(0x88000000), CircleShape).padding(5.dp).clearAndSetSemantics {},
                 style = TextStyle(
                     fontSize = 12.sp,
                     color = Color.White,
@@ -667,8 +681,8 @@ private fun PreparingCard(
                         // BFF 가 내려준 friendly 실패 안내(progressReason)를 그대로 표시 — 크레딧 부족은
                         // 전용 문구, 그 외는 서버 문구(없으면 generic 폴백).
                         text = when {
-                            item.insufficientCredits -> "Not enough credits"
-                            else -> item.progressReason ?: "Separation failed"
+                            item.insufficientCredits -> "크레딧이 부족해요"
+                            else -> item.progressReason ?: "소리를 분리하지 못했어요"
                         },
                         style = TextStyle(
                             fontSize = 12.sp,
@@ -685,7 +699,7 @@ private fun PreparingCard(
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                     ) {
                         Text(
-                            text = "Retry",
+                            text = "다시 시도",
                             style = TextStyle(
                                 fontSize = 12.sp,
                                 color = Color.White,
@@ -719,14 +733,15 @@ private fun PreparingCard(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(6.dp)
-                .size(24.dp)
+                .size(48.dp)
                 .clip(CircleShape)
-                .background(Color(0x66000000))
-                .clickable(onClick = onDelete),
+                .clickable(role = Role.Button, onClick = onDelete)
+                .semantics { contentDescription = "분리 작업 취소" },
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = "✕",
+                modifier = Modifier.background(Color(0x88000000), CircleShape).padding(5.dp).clearAndSetSemantics {},
                 style = TextStyle(
                     fontSize = 12.sp,
                     color = Color.White,
@@ -773,8 +788,7 @@ private fun ServiceOutOfCreditsNotice() {
 @Composable
 private fun GreetingRow(name: String?, credits: Int) {
     val safeName = name?.trim()?.takeIf { it.isNotBlank() }
-    val title = if (safeName != null) "Hi, $safeName" else "What are we making today?"
-    val sub = if (safeName != null) "Keep your audio clean" else "VIBI removes the noise for you"
+    val title = if (safeName != null) "${safeName}님, 안녕하세요" else "어떤 영상을 편집할까요?"
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -786,15 +800,6 @@ private fun GreetingRow(name: String?, credits: Int) {
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                 ),
-                maxLines = 1,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = sub,
-                style = TextStyle(
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             )
         }
         // 잔여 크레딧 칩은 결제(iapEnabled)와 무관하게 항상 노출 — 무료 선출시에도 남은 무료
@@ -805,6 +810,7 @@ private fun GreetingRow(name: String?, credits: Int) {
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
                 .background(tokens.chipBg)
+                .clearAndSetSemantics { contentDescription = "남은 크레딧 ${credits}개" }
                 .padding(horizontal = 10.dp, vertical = 5.dp),
         ) {
             Text(
@@ -825,11 +831,11 @@ private fun GreetingRow(name: String?, credits: Int) {
 
 private fun ValidationError.userMessage(): String = when (this) {
     ValidationError.UNSUPPORTED_FORMAT ->
-        "Unsupported video format. Please choose an MP4, MOV, or WebM file."
+        "MP4, MOV 또는 WebM 형식의 영상을 선택해 주세요."
     ValidationError.DURATION_EXCEEDS_LIMIT ->
-        "Videos must be 5 minutes or shorter."
+        "길이가 5분 이하인 영상을 선택해 주세요."
     ValidationError.RESOLUTION_EXCEEDS_LIMIT ->
-        "Video resolution can't exceed 1920 pixels on the longest side."
+        "영상의 긴 쪽 해상도가 1920픽셀 이하여야 해요."
     ValidationError.METADATA_UNREADABLE ->
-        "We couldn't read this video. Please try a different file."
+        "영상을 읽을 수 없어요. 다른 파일을 선택해 주세요."
 }

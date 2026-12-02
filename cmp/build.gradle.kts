@@ -82,9 +82,13 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.vibi.app"
+        applicationId = providers.gradleProperty("VIBI_APPLICATION_ID").orNull
+            ?: localProperties.getProperty("VIBI_APPLICATION_ID", "com.vibi.app")
         minSdk = 24
         targetSdk = 36
+        manifestPlaceholders["admobAppId"] = localProperties.getProperty(
+            "ADMOB_APP_ID", "ca-app-pub-3940256099942544~3347511713"
+        )
         versionCode = 7
         versionName = "1.1.0"
 

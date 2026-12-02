@@ -230,8 +230,13 @@ fun AudioSeparationSheet(
                                         } else {
                                             // 전체 재생 중이면 충돌 방지 위해 mixer 정지.
                                             mixer.pause()
-                                            previewer.play(stem.url)
                                             playingId = stem.stemId
+                                            previewer.play(
+                                                url = stem.url,
+                                                onComplete = {
+                                                    if (playingId == stem.stemId) playingId = null
+                                                },
+                                            )
                                         }
                                     },
                                     modifier = Modifier.size(VibiSpacing.touchMin),

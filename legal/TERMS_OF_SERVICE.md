@@ -5,7 +5,7 @@
 
 > ⚠️ **DRAFT — fill the `[bracketed]` placeholders before publishing.** Have counsel review the governing-law, arbitration, and consumer-rights sections for each market you launch in (EU, US, Korea). Mandatory consumer-protection rules in the EU and Korea can override some clauses below. Open items are listed in **§20**.
 
-These Terms of Service ("**Terms**") are a binding agreement between you and **[Legal Entity Name]** ("**vibi**", "**we**", "**us**", "**our**") governing your use of the **vibi** mobile application (iOS bundle `com.vibi.ios`, Android package `com.vibi.cmp`) and related services (the "**Service**").
+These Terms of Service ("**Terms**") are a binding agreement between you and **[Legal Entity Name]** ("**vibi**", "**we**", "**us**", "**our**") governing your use of the **vibi** mobile application (iOS bundle `com.vibi.ios`, Android package `com.vibi.app`) and related services (the "**Service**").
 
 **By creating an account or using the Service, you agree to these Terms and to our [Privacy Policy](./PRIVACY_POLICY.md).** If you do not agree, do not use the Service.
 

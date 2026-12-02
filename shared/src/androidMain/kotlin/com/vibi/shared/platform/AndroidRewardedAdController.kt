@@ -1,5 +1,6 @@
 package com.vibi.shared.platform
 
+import com.vibi.shared.BuildConfig
 import android.app.Activity
 import android.content.Context
 import android.os.Bundle
@@ -33,6 +34,7 @@ class AndroidRewardedAdController(
 
     override suspend fun showRewardedAd(userId: String): RewardedAdOutcome =
         withContext(Dispatchers.Main) {
+            if (BuildConfig.ADMOB_REWARDED_UNIT_ID.isBlank()) return@withContext RewardedAdOutcome.UNAVAILABLE
             val activity = activityProvider.current ?: return@withContext RewardedAdOutcome.UNAVAILABLE
             val ad = loadAd() ?: return@withContext RewardedAdOutcome.UNAVAILABLE
             showLoaded(ad, activity, userId)
@@ -47,7 +49,7 @@ class AndroidRewardedAdController(
             .build()
         RewardedAd.load(
             appContext,
-            REWARDED_AD_UNIT_ID,
+            BuildConfig.ADMOB_REWARDED_UNIT_ID,
             request,
             object : RewardedAdLoadCallback() {
                 override fun onAdLoaded(ad: RewardedAd) {
@@ -84,10 +86,5 @@ class AndroidRewardedAdController(
             }
         }
         ad.show(activity) { earned = true }
-    }
-
-    private companion object {
-        // AdMob Android 보상형 광고 단위 ID (프로덕션).
-        const val REWARDED_AD_UNIT_ID = "ca-app-pub-4825847811436125/4262203856"
     }
 }

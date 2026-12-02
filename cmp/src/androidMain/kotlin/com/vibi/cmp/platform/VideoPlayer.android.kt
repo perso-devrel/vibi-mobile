@@ -1,20 +1,15 @@
 package com.vibi.cmp.platform
 
-import android.net.Uri
 import android.os.SystemClock
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -28,7 +23,6 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
-import java.io.File
 
 /** seekTo 직후 이 시간(ms) 동안 위치 폴링 보고를 봉인 — ExoPlayer 가 seek 를 적용하기 전
  *  currentPosition 이 pre-seek 값을 잠깐 보고해 ViewModel state 를 stale 로 덮는 race 차단.
@@ -47,6 +41,7 @@ actual fun VideoPlayer(
     seekToMs: Long?,
     onPositionChanged: (Long) -> Unit,
     onEnded: () -> Unit,
+    missingSourceContent: @Composable (String, Modifier) -> Unit,
     modifier: Modifier
 ) {
     val context = LocalContext.current
@@ -56,13 +51,11 @@ actual fun VideoPlayer(
     // 끊긴 케이스 (iOS VideoSourceMissingPlaceholder 와 동등). sourceUri 들이 바뀔 때만
     // 재검사해서 recomposition 마다 stat 호출 누적을 피한다.
     val sourceUris = items.map { it.sourceUri }
-    val anyMissing = remember(sourceUris) {
-        sourceUris.any {
-            it.startsWith("file://") && !File(Uri.parse(it).path ?: it.removePrefix("file://")).exists()
-        }
+    val missingSource = remember(sourceUris) {
+        sourceUris.firstOrNull { !com.vibi.shared.platform.fileExists(it) }
     }
-    if (anyMissing) {
-        VideoSourceMissingPlaceholder(modifier)
+    if (missingSource != null) {
+        missingSourceContent(missingSource, modifier)
         return
     }
 
@@ -92,11 +85,15 @@ actual fun VideoPlayer(
     // seekTo 직후 폴링 보고를 잠시 봉인하는 가드 타임스탬프 (elapsedRealtime 기준). iOS 동등.
     var seekGuardUntilMs by remember(exoPlayer) { mutableStateOf(0L) }
 
+    val latestItems by rememberUpdatedState(items)
+    val latestOnEnded by rememberUpdatedState(onEnded)
+    val latestOnPositionChanged by rememberUpdatedState(onPositionChanged)
+
     DisposableEffect(exoPlayer) {
         // segment 전환 시 per-item speed/volume 재적용.
         val listener = object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                applyPerItemPlayback(exoPlayer, items)
+                applyPerItemPlayback(exoPlayer, latestItems)
             }
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
@@ -104,12 +101,12 @@ actual fun VideoPlayer(
                     // state 가 0 → endMs 로 덮이는 race 차단. player 자체를 0 으로 되돌려 currentPosition
                     // 이 0 이 된 뒤에 onEnded 호출.
                     exoPlayer.seekTo(0, 0L)
-                    onEnded()
+                    latestOnEnded()
                 }
             }
         }
         exoPlayer.addListener(listener)
-        applyPerItemPlayback(exoPlayer, items) // 초기 첫 item 적용.
+        applyPerItemPlayback(exoPlayer, latestItems) // 초기 첫 item 적용.
         onDispose {
             exoPlayer.removeListener(listener)
             exoPlayer.release()
@@ -131,7 +128,7 @@ actual fun VideoPlayer(
         }
     }
 
-    LaunchedEffect(isPlaying) {
+    LaunchedEffect(exoPlayer, isPlaying) {
         exoPlayer.playWhenReady = isPlaying
     }
 
@@ -197,7 +194,7 @@ actual fun VideoPlayer(
             // 같은 ms 중복 emit 차단 — idle 시 recomposition 부담 제거 (iOS lastReportedMs 가드 동등).
             val globalMs = acc + exoPlayer.currentPosition
             if (globalMs != lastReportedMs) {
-                onPositionChanged(globalMs)
+                latestOnPositionChanged(globalMs)
                 lastReportedMs = globalMs
             }
             // 30fps 폴링 — 200ms 면 짧은 영상에서 파형/오디오와 playhead 가 화면 폭의
@@ -219,23 +216,6 @@ actual fun VideoPlayer(
         update = { view -> if (view.player !== exoPlayer) view.player = exoPlayer },
         onRelease = { view -> view.player = null },
     )
-}
-
-/**
- * Source file 부재 시 fallback. ExoPlayer 를 끊긴 file:// 로 attach 하면 빈 화면이 그대로 노출돼
- * 사용자가 "앱 깨짐" 으로 인지함. 명시적 안내 문구로 대체 (iOS VideoSourceMissingPlaceholder 동등).
- */
-@Composable
-private fun VideoSourceMissingPlaceholder(modifier: Modifier) {
-    Box(
-        modifier = modifier.background(Color(0xFF1C1C1E)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = "영상 파일을 찾을 수 없습니다",
-            color = Color.White,
-        )
-    }
 }
 
 private fun VideoPlayerItem.toMediaItem(): MediaItem {

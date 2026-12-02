@@ -10,13 +10,13 @@ package com.vibi.shared.ui.credits
  */
 object ServiceCreditNotice {
     /** 홈 배너 제목. */
-    const val TITLE = "Separation is paused on our side"
+    const val TITLE = "소리 분리가 일시 중단됐어요"
 
     /** 배너 본문·팝업·시트 등 가로폭이 넉넉한 자리의 전체 문구. */
     const val BODY =
-        "VIBI's own service credits are running low, so separation is paused for everyone. " +
-            "This isn't your credit balance — none of your credits were used. Please check back later."
+        "VIBI의 서비스 크레딧이 부족해 지금은 소리를 분리할 수 없어요. " +
+            "회원님의 크레딧은 사용되지 않았어요. 잠시 후 다시 시도해 주세요."
 
     /** "준비중" 카드처럼 좁은 자리에 쓰는 축약 문구. */
-    const val SHORT = "Paused — VIBI's service credits are low, not yours."
+    const val SHORT = "VIBI의 서비스 크레딧이 부족해 분리를 잠시 중단했어요."
 }

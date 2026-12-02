@@ -67,7 +67,7 @@ fun SoundDeck(
     onRenameBgm: (clipId: String) -> Unit,
     onAddSeparation: (() -> Unit)?,
     onAddBgm: (() -> Unit)?,
-    /** 내부 "Audio" 헤더 노출 여부. 호출자가 직접 헤더(+추가 버튼)를 그리면 false 로 중복 방지. */
+    /** 내부 "오디오" 헤더 노출 여부. 호출자가 직접 헤더(+추가 버튼)를 그리면 false 로 중복 방지. */
     showHeader: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
@@ -114,12 +114,12 @@ fun SoundDeck(
                 previewingKey = null
             } else {
                 previewer.stop()
+                previewingKey = card.key
                 previewer.play(
                     url = url,
                     volume = card.volume.coerceIn(0f, 1f),
                     onComplete = { previewingKey = null },
                 )
-                previewingKey = card.key
             }
         },
         onDelete = when (val src = card.source) {
@@ -150,20 +150,20 @@ fun SoundDeck(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(VibiSpacing.sm),
     ) {
-        // "Audio" 헤더는 삽입된 음원(BGM)이나 분리완료 구간(directive)이 하나라도 있을 때만 노출 —
+        // "오디오" 헤더는 삽입된 음원(BGM)이나 분리완료 구간(directive)이 하나라도 있을 때만 노출 —
         // 둘 다 없으면 빈 라벨만 덩그러니 남던 것 제거. groups = 분리 그룹 + BGM 그룹 (둘 다 없으면 empty).
         // [showHeader]=false 면 호출자(TimelineScreen)가 헤더+추가 버튼을 직접 그리므로 미노출.
         if (showHeader && groups.isNotEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Audio",
+                    "오디오",
                     style = typo.titleSm,
                     color = tokens.onBackgroundPrimary,
                 )
                 // 보조 문구는 분리 결과가 있을 때만 "구간 탭" 가이드.
                 // BGM 만 있는 상태는 카드 자체가 의미를 전달하므로 보조 문구 숨김.
                 val hasSeparation = groups.any { it is SoundDeckGroup.Separation }
-                val hint = if (hasSeparation) "Tap a range to adjust the sounds" else null
+                val hint = if (hasSeparation) "구간을 눌러 소리를 조절하세요" else null
                 if (hint != null) {
                     Spacer(modifier = Modifier.width(VibiSpacing.xs))
                     Text(
@@ -206,16 +206,16 @@ fun SoundDeck(
 
         if (onAddSeparation != null) {
             AddSourceCard(
-                label = "Separate audio",
-                description = "Pick a range and split it into voices and background",
+                label = "소리 분리",
+                description = "선택한 구간을 목소리와 배경음으로 나눠요",
                 enabled = !disabled,
                 onClick = onAddSeparation,
             )
         }
         if (onAddBgm != null) {
             AddSourceCard(
-                label = "Add audio",
-                description = "Upload a track or record your own",
+                label = "오디오 추가",
+                description = "파일을 추가하거나 직접 녹음해요",
                 enabled = !disabled,
                 onClick = onAddBgm,
             )
@@ -290,7 +290,7 @@ private fun CollapsibleSeparationCard(
                 ) {
                     Icon(
                         imageVector = if (expanded) Icons.Filled.Remove else Icons.Filled.Add,
-                        contentDescription = if (expanded) "Collapse" else "Expand",
+                        contentDescription = if (expanded) "접기" else "펼치기",
                         tint = tokens.onBackgroundPrimary,
                         modifier = Modifier.size(16.dp),
                     )
@@ -301,7 +301,7 @@ private fun CollapsibleSeparationCard(
                     verticalArrangement = Arrangement.spacedBy(VibiSpacing.xxs),
                 ) {
                     Text(
-                        "Range ${group.index}",
+                        "구간 ${group.index}",
                         style = typo.bodyStrong,
                         color = tokens.onBackgroundPrimary,
                     )
@@ -326,14 +326,14 @@ private fun CollapsibleSeparationCard(
                 val backgroundCards = group.cards.filter { it.kind == SoundCardKind.BACKGROUND }
                 Column(verticalArrangement = Arrangement.spacedBy(VibiSpacing.sm)) {
                     StemSubsection(
-                        title = "Voices",
+                        title = "목소리",
                         cards = voiceCards,
                         disabled = disabled,
                         previewingKey = previewingKey,
                         callbacksFor = callbacksFor,
                     )
                     StemSubsection(
-                        title = "Background",
+                        title = "배경음",
                         cards = backgroundCards,
                         disabled = disabled,
                         previewingKey = previewingKey,
@@ -346,7 +346,7 @@ private fun CollapsibleSeparationCard(
 }
 
 /**
- * 분리 구간 내부의 하위 섹션 — "Voices" / "Background" 로 stem 카드를 묶는다.
+ * 분리 구간 내부의 하위 섹션 — "목소리" / "배경음" 로 stem 카드를 묶는다.
  * 해당 kind 의 카드가 없으면 헤더째 렌더하지 않아 빈 라벨이 남지 않게 한다.
  */
 @Composable

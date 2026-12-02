@@ -17,9 +17,16 @@ interface AudioPreviewerHandle {
      * url 은 BFF 서명 토큰을 포함한 절대 URL 또는 file:// 경로.
      * @param volume 0..1 (clamp).
      * @param rate 0.5..2.0 (AVAudioPlayer 한계, clamp).
-     * @param onComplete 자연 종료 시 한 번 호출. stop() 으로 끊으면 호출 안 됨.
+     * @param range 재생할 원본 구간(밀리초). null이면 전체 트랙을 재생한다.
+     * @param onComplete 자연 종료와 재생 실패를 구분해 한 번 호출. stop() 으로 끊으면 호출 안 됨.
      */
-    fun play(url: String, volume: Float = 1f, rate: Float = 1f, onComplete: () -> Unit = {})
+    fun play(
+        url: String,
+        volume: Float = 1f,
+        rate: Float = 1f,
+        range: PreviewRange? = null,
+        onComplete: (PreviewOutcome) -> Unit = {},
+    )
     fun stop()
 
     /**
@@ -31,6 +38,14 @@ interface AudioPreviewerHandle {
     /** 현재 재생 위치 (ms). stop / 미시작 시 0. polling 기반이라 ~50ms 해상도. */
     val progressMs: State<Long>
 
-    /** 로드된 트랙의 전체 길이 (ms). 미로드/실패 시 0. */
+    /** 로드된 미리듣기의 끝 위치 (ms). 미로드/실패 시 0. */
     val durationMs: State<Long>
+}
+
+enum class PreviewOutcome { FINISHED, FAILED }
+
+data class PreviewRange(val startMs: Long, val endMs: Long) {
+    init {
+        require(startMs >= 0L && endMs > startMs)
+    }
 }

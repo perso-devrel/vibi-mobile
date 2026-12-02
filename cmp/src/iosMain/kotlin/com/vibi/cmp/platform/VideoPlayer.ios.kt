@@ -1,8 +1,5 @@
 package com.vibi.cmp.platform
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -11,9 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.viewinterop.UIKitView
 import com.vibi.shared.platform.currentTimeMillis
 import com.vibi.shared.platform.resolveStoredUriToFileUrl
@@ -104,6 +99,7 @@ actual fun VideoPlayer(
     seekToMs: Long?,
     onPositionChanged: (Long) -> Unit,
     onEnded: () -> Unit,
+    missingSourceContent: @Composable (String, Modifier) -> Unit,
     modifier: Modifier
 ) {
     if (items.isEmpty()) return
@@ -111,34 +107,17 @@ actual fun VideoPlayer(
     // 대신 placeholder 를 노출 — container UUID 가 바뀐 옛 절대경로 + remap 도 실패한 케이스.
     // sourceUri 들이 변경될 때만 재검사 (recomposition 마다 stat 호출 누적 방지).
     val sourceUris = items.map { it.sourceUri }
-    val anyMissing = remember(sourceUris) {
-        sourceUris.any { !storedUriFileExists(it) }
+    val missingSource = remember(sourceUris) {
+        sourceUris.firstOrNull { !storedUriFileExists(it) }
     }
-    if (anyMissing) {
-        VideoSourceMissingPlaceholder(modifier)
+    if (missingSource != null) {
+        missingSourceContent(missingSource, modifier)
         return
     }
     if (items.size == 1) {
         SingleItemVideoPlayer(items[0], isPlaying, seekToMs, onPositionChanged, onEnded, modifier)
     } else {
         MultiSegmentVideoPlayer(items, isPlaying, seekToMs, onPositionChanged, onEnded, modifier)
-    }
-}
-
-/**
- * Source file 부재 시 fallback. AVPlayerLayer 를 빈 NSURL 로 attach 하면 흰 화면이 그대로 노출돼
- * 사용자가 "앱 깨짐" 으로 인지함. 명시적 안내 문구로 대체.
- */
-@Composable
-private fun VideoSourceMissingPlaceholder(modifier: Modifier) {
-    Box(
-        modifier = modifier.background(Color(0xFF1C1C1E)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = "영상 파일을 찾을 수 없습니다",
-            color = Color.White,
-        )
     }
 }
 
@@ -413,16 +392,8 @@ private fun MultiSegmentVideoPlayer(
             buildCompositionPlayer(items)
         }
         // 새 player 오면 즉시 trim/volume 적용 + 이전 player 정리는 DisposableEffect 로.
-        items.firstOrNull()?.let { newPlayer.volume = it.volumeScale.coerceIn(0f, 1f) }
+        itemsState.value.firstOrNull()?.let { newPlayer.volume = it.volumeScale.coerceIn(0f, 1f) }
         player = newPlayer
-    }
-
-    // volume 변경 (예: 음원 분리 directive 진입 시 원본 mute) 을 즉시 반영.
-    // playlistKey 에 volume 미포함이라 player rebuild 없이 mutation 만 적용.
-    val volumeKey = items.joinToString("|") { it.volumeScale.toString() }
-    LaunchedEffect(player, volumeKey) {
-        val p = player ?: return@LaunchedEffect
-        items.firstOrNull()?.let { p.volume = it.volumeScale.coerceIn(0f, 1f) }
     }
 
     DisposableEffect(player) {
@@ -505,10 +476,6 @@ private fun MultiSegmentVideoPlayer(
         var lastVolume = Float.NaN
         var lastReportedMs = -1L
         while (true) {
-            if (currentTimeMillis() < seekGuardUntilMs) {
-                delay(50)
-                continue
-            }
             val sec = CMTimeGetSeconds(p.currentTime())
             if (!sec.isNaN()) {
                 val globalMs = (sec * 1000.0).toLong()
@@ -534,7 +501,7 @@ private fun MultiSegmentVideoPlayer(
                         lastVolume = curVol
                     }
                 }
-                if (globalMs != lastReportedMs) {
+                if (currentTimeMillis() >= seekGuardUntilMs && globalMs != lastReportedMs) {
                     onPositionChangedState.value(globalMs)
                     lastReportedMs = globalMs
                 }

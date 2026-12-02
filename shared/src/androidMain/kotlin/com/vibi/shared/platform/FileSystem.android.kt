@@ -19,6 +19,18 @@ actual fun deleteLocalFile(path: String): Boolean = runCatching {
     }
 }.getOrDefault(false)
 
+actual fun discardPickedVideoCopy(uri: String) {
+    if (!uri.startsWith("file://")) return
+    runCatching {
+        val path = Uri.parse(uri).path ?: return
+        val file = File(path).canonicalFile
+        val dir = file.parentFile ?: return
+        if (dir.parentFile != File(applicationContext.filesDir, "picker_media").canonicalFile) return
+        UUID.fromString(dir.name)
+        if (file.isFile && file.delete()) dir.delete()
+    }
+}
+
 actual fun fileExists(path: String): Boolean = runCatching {
     when {
         path.startsWith("content://") ->

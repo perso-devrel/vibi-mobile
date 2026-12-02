@@ -113,7 +113,7 @@ fun GoogleSignInButton(
     enabled: Boolean,
     loading: Boolean,
     modifier: Modifier = Modifier,
-    label: String = "Sign in with Google",
+    label: String = "Google로 로그인",
 ) {
     SignInButton(
         label = label,
@@ -140,7 +140,7 @@ fun AppleSignInButton(
     enabled: Boolean,
     loading: Boolean,
     modifier: Modifier = Modifier,
-    label: String = "Sign in with Apple",
+    label: String = "Apple로 로그인",
 ) {
     SignInButton(
         label = label,

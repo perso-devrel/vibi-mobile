@@ -18,6 +18,8 @@ import com.vibi.shared.domain.util.absoluteMediaUrl
 import com.vibi.shared.domain.util.withAbsoluteUrl
 import com.vibi.shared.domain.model.EditProject
 import com.vibi.shared.domain.model.Segment
+import com.vibi.shared.domain.model.VideoInfo
+import com.vibi.shared.platform.discardPickedVideoCopy
 import com.vibi.shared.domain.model.SegmentType
 import com.vibi.shared.domain.model.DirectiveAnchor
 import com.vibi.shared.domain.model.cloneForSegment
@@ -183,6 +185,8 @@ data class TimelineUiState(
     val trimStartMs: Long = 0L,
     val trimEndMs: Long = 0L,
     val showAppendSheet: Boolean = false,
+    val relinkingSource: String? = null,
+    val relinkError: String? = null,
     val playbackPositionMs: Long = 0L,
     val isPlaying: Boolean = false,
     /**
@@ -235,6 +239,28 @@ data class TimelineUiState(
     val previewMode: PreviewMode = PreviewMode.MIX,
 ) {
     val effectiveTrimEndMs: Long get() = if (trimEndMs <= 0L) videoDurationMs else trimEndMs
+}
+
+internal enum class ExportAction { SAVE, SHARE }
+
+internal fun MutableStateFlow<TimelineUiState>.tryStartExport(action: ExportAction): Boolean {
+    update { state ->
+        if (state.segments.isEmpty() ||
+            state.saveStatus is SaveStatus.RUNNING || state.shareStatus is ShareStatus.RUNNING
+        ) return false
+
+        when (action) {
+            ExportAction.SAVE -> state.copy(
+                saveStatus = SaveStatus.RUNNING(0),
+                shareStatus = if (state.shareStatus is ShareStatus.FAILED) ShareStatus.IDLE else state.shareStatus,
+            )
+            ExportAction.SHARE -> state.copy(
+                shareStatus = ShareStatus.RUNNING(0),
+                saveStatus = if (state.saveStatus is SaveStatus.FAILED) SaveStatus.IDLE else state.saveStatus,
+            )
+        }
+    }
+    return true
 }
 
 data class TimelineSnapshot(
@@ -315,6 +341,7 @@ class TimelineViewModel constructor(
      * 영상편집 commit / 음원분리 commit 같은 비가역 checkpoint 후에는 [UndoRedoManager.clear] +
      * 새 baseline push 로 스택을 끊어 사용자가 commit 이전 상태로 되돌리지 않도록 막는다.
      */
+    private val sourceHistoryMutex = Mutex()
     private val mainUndoManager: UndoRedoManager<TimelineSnapshot> = UndoRedoManager(maxHistory = 50)
 
     private var hasSeededUndoSnapshot = false
@@ -817,17 +844,21 @@ class TimelineViewModel constructor(
 
     fun onUndo() {
         viewModelScope.launch {
-            val snapshot = mainUndoManager.undo() ?: return@launch
-            restoreSnapshot(snapshot)
-            updateUndoRedoState()
+            sourceHistoryMutex.withLock {
+                val snapshot = mainUndoManager.undo() ?: return@withLock
+                restoreSnapshot(snapshot)
+                updateUndoRedoState()
+            }
         }
     }
 
     fun onRedo() {
         viewModelScope.launch {
-            val snapshot = mainUndoManager.redo() ?: return@launch
-            restoreSnapshot(snapshot)
-            updateUndoRedoState()
+            sourceHistoryMutex.withLock {
+                val snapshot = mainUndoManager.redo() ?: return@withLock
+                restoreSnapshot(snapshot)
+                updateUndoRedoState()
+            }
         }
     }
 
@@ -938,13 +969,7 @@ class TimelineViewModel constructor(
 
     /** Timeline 헤더 "저장" 버튼 — 원본 영상 렌더 + 갤러리 저장. */
     fun onSaveExport() {
-        if (_uiState.value.saveStatus is SaveStatus.RUNNING) return
-        _uiState.update { s ->
-            s.copy(
-                saveStatus = if (s.saveStatus is SaveStatus.FAILED) SaveStatus.IDLE else s.saveStatus,
-                shareStatus = if (s.shareStatus is ShareStatus.FAILED) ShareStatus.IDLE else s.shareStatus,
-            )
-        }
+        if (!_uiState.tryStartExport(ExportAction.SAVE)) return
         viewModelScope.launch { runSaveExport() }
     }
 
@@ -952,7 +977,6 @@ class TimelineViewModel constructor(
         // 진행률 콜백이 suspend 경계를 넘나들며 반복 발화 — 그 사이 observe* 콜렉터가 segments/bgmClips
         // 를 갱신할 수 있으므로 status 쓰기는 모두 update{} (atomic) 로. value=value.copy() 면 진행률
         // tick 이 콜렉터 갱신을 덮어쓴다.
-        _uiState.update { it.copy(saveStatus = SaveStatus.RUNNING(0)) }
         val result = saveExport(
             projectId = projectId,
             onProgress = { percent ->
@@ -1025,19 +1049,11 @@ class TimelineViewModel constructor(
 
     /** Timeline 헤더 "공유" 버튼 — 원본 영상을 렌더 후 share sheet. */
     fun onShareExport() {
-        if (_uiState.value.shareStatus is ShareStatus.RUNNING) return
-        if (_uiState.value.segments.isEmpty()) return
-        _uiState.update { s ->
-            s.copy(
-                saveStatus = if (s.saveStatus is SaveStatus.FAILED) SaveStatus.IDLE else s.saveStatus,
-                shareStatus = if (s.shareStatus is ShareStatus.FAILED) ShareStatus.IDLE else s.shareStatus,
-            )
-        }
+        if (!_uiState.tryStartExport(ExportAction.SHARE)) return
         viewModelScope.launch { runShareExport() }
     }
 
     private suspend fun runShareExport() {
-        _uiState.update { it.copy(shareStatus = ShareStatus.RUNNING(0)) }
         val result = saveExport(
             projectId = projectId,
             onProgress = { percent ->
@@ -1079,6 +1095,62 @@ class TimelineViewModel constructor(
 
     fun onDismissAppendSheet() {
         _uiState.value = _uiState.value.copy(showAppendSheet = false)
+    }
+
+    fun onSourcePickerFailed() {
+        _uiState.update { it.copy(relinkError = "선택한 파일을 읽지 못했어요. 원본 영상을 다시 선택해 주세요.") }
+    }
+
+    fun onRelinkVideo(oldUri: String, newUri: String) {
+        if (_uiState.value.relinkingSource != null) {
+            discardPickedVideoCopy(newUri)
+            return
+        }
+        _uiState.update { it.copy(relinkingSource = oldUri, relinkError = null, isPlaying = false) }
+        viewModelScope.launch {
+            try {
+                val info = videoMetadataExtractor.extract(newUri)
+                if (info == null || info.width <= 0 || info.height <= 0 || info.durationMs <= 0) {
+                    discardPickedVideoCopy(newUri)
+                    onSourcePickerFailed()
+                    return@launch
+                }
+                sourceHistoryMutex.withLock {
+                    // 새 URI가 Room에서 관찰돼도 이 선택으로 선업로드를 시작하지 않는다.
+                    prewarmedSourceUris.add(newUri)
+                    val error = editProjectRepository.runInTransaction {
+                        val clips = segmentRepository.getByProjectId(projectId).filter { it.sourceUri == oldUri }
+                        when {
+                            clips.isEmpty() -> "다시 연결할 클립을 찾지 못했어요."
+                            clips.any { !it.matchesSource(info) } ->
+                                "영상 길이 또는 해상도가 달라요. 편집에 사용한 원본을 선택해 주세요."
+                            else -> {
+                                clips.forEach { segmentRepository.updateSegment(it.copy(sourceUri = newUri)) }
+                                null
+                            }
+                        }
+                    }
+                    if (error == null) {
+                        mainUndoManager.transformStates { snapshot ->
+                            snapshot.copy(segments = snapshot.segments.map {
+                                if (it.sourceUri == oldUri) it.copy(sourceUri = newUri) else it
+                            })
+                        }
+                    }
+                    if (error != null) {
+                        prewarmedSourceUris.remove(newUri)
+                        discardPickedVideoCopy(newUri)
+                    }
+                    _uiState.update { it.copy(relinkError = error) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(relinkError = "원본을 다시 연결하지 못했어요. 다시 시도해 주세요.") }
+            } finally {
+                _uiState.update { it.copy(relinkingSource = null) }
+            }
+        }
     }
 
     fun onAppendVideoSegment(uri: String) {
@@ -4136,3 +4208,7 @@ class TimelineViewModel constructor(
     }
 
 }
+
+private fun Segment.matchesSource(info: VideoInfo): Boolean =
+    kotlin.math.abs(durationMs - info.durationMs) <= 1L &&
+        (width <= 0 || width == info.width) && (height <= 0 || height == info.height)

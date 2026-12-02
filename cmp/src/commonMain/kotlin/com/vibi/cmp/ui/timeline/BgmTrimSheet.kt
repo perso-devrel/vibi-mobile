@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,8 +42,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.vibi.cmp.platform.PreviewRange
 import com.vibi.cmp.platform.extractAudioPeaks
 import com.vibi.cmp.platform.rememberAudioPreviewer
 import com.vibi.cmp.theme.LocalVibiColors
@@ -51,6 +54,7 @@ import com.vibi.cmp.theme.LocalVibiTypography
 import com.vibi.cmp.theme.VibiShape
 import com.vibi.cmp.theme.VibiSpacing
 import com.vibi.shared.ui.timeline.BgmTrimRequest
+import kotlin.math.roundToLong
 
 /**
  * 영상보다 긴 BGM 음원 선택 시 노출되는 시트. 사용자가 파형 + 두 핸들로 영상 길이 이내 구간을
@@ -89,11 +93,18 @@ fun BgmTrimSheet(
         }
     }
 
-    val dismissAndStop: () -> Unit = {
+    val stopPreview = {
         if (isPreviewing) {
             previewer.stop()
             isPreviewing = false
         }
+    }
+    val updateRange: (Long, Long) -> Unit = { start, end ->
+        stopPreview()
+        onUpdateRange(start, end)
+    }
+    val dismissAndStop: () -> Unit = {
+        stopPreview()
         onCancel()
     }
 
@@ -113,12 +124,12 @@ fun BgmTrimSheet(
             verticalArrangement = Arrangement.spacedBy(VibiSpacing.sm),
         ) {
             Text(
-                "This track is longer than the video — pick the range to insert",
+                "영상에 넣을 배경음 구간을 선택하세요",
                 color = tokens.onBackgroundPrimary,
                 style = typo.titleSm,
             )
             Text(
-                "Video ${formatSec(videoDurationMs)} / Track ${formatSec(request.sourceDurationMs)}",
+                "영상 ${formatSec(videoDurationMs)} · 배경음 ${formatSec(request.sourceDurationMs)}",
                 color = tokens.onBackgroundPrimary.copy(alpha = 0.7f),
                 style = typo.bodySm,
             )
@@ -135,22 +146,23 @@ fun BgmTrimSheet(
                             if (isPreviewing) tokens.accent.copy(alpha = 0.2f)
                             else tokens.chipBg
                         ),
+                    enabled = span > 0L,
                     onClick = {
                         if (isPreviewing) {
-                            previewer.stop()
-                            isPreviewing = false
+                            stopPreview()
                         } else {
+                            isPreviewing = true
                             previewer.play(
                                 url = request.sourceUri,
+                                range = PreviewRange(request.rangeStartMs, request.rangeEndMs),
                                 onComplete = { isPreviewing = false },
                             )
-                            isPreviewing = true
                         }
                     },
                 ) {
                     Icon(
-                        imageVector = if (isPreviewing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (isPreviewing) "Stop" else "Preview",
+                        imageVector = if (isPreviewing) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                        contentDescription = if (isPreviewing) "미리듣기 정지" else "선택 구간 미리듣기",
                         tint = tokens.onBackgroundPrimary,
                     )
                 }
@@ -167,17 +179,34 @@ fun BgmTrimSheet(
                     rangeEndMs = request.rangeEndMs,
                     accent = tokens.accent,
                     gripColor = tokens.onBackgroundPrimary,
-                    onChange = onUpdateRange,
+                    onChange = updateRange,
                     modifier = Modifier.weight(1f),
                 )
             }
 
             Text(
-                if (withinLimit) "Selected ${formatSec(span)}"
-                else "Selected ${formatSec(span)} — longer than video",
+                text = "선택 길이 ${formatTrimTime(span)}" +
+                    if (withinLimit) "" else " · 영상 길이 초과",
                 color = if (withinLimit) tokens.onBackgroundPrimary.copy(alpha = 0.7f)
                 else tokens.accent,
                 style = typo.bodySm,
+            )
+
+            val latestStart = (request.rangeEndMs - MIN_TRIM_SPAN_MS).coerceAtLeast(0L)
+            val earliestEnd = request.rangeStartMs + MIN_TRIM_SPAN_MS
+            TrimEndpointControls(
+                label = "시작",
+                positionMs = request.rangeStartMs,
+                minimumMs = 0L,
+                maximumMs = latestStart,
+                onChange = { updateRange(it, request.rangeEndMs) },
+            )
+            TrimEndpointControls(
+                label = "끝",
+                positionMs = request.rangeEndMs,
+                minimumMs = earliestEnd,
+                maximumMs = request.sourceDurationMs,
+                onChange = { updateRange(request.rangeStartMs, it) },
             )
 
             Row(
@@ -188,22 +217,47 @@ fun BgmTrimSheet(
                     modifier = Modifier.weight(1f),
                     shape = VibiShape.lg,
                     onClick = dismissAndStop,
-                ) { Text("Cancel", style = typo.bodySm) }
+                ) { Text("취소", style = typo.bodySm) }
                 Button(
                     modifier = Modifier.weight(1f),
                     enabled = canInsert,
                     shape = VibiShape.lg,
                     onClick = {
-                        if (isPreviewing) {
-                            previewer.stop()
-                            isPreviewing = false
-                        }
+                        stopPreview()
                         onConfirm()
                     },
-                ) { Text("Insert", style = typo.bodySm) }
+                ) { Text("선택 구간 삽입", style = typo.bodySm) }
             }
             Spacer(Modifier.height(VibiSpacing.xs))
         }
+    }
+}
+
+@Composable
+private fun TrimEndpointControls(
+    label: String,
+    positionMs: Long,
+    minimumMs: Long,
+    maximumMs: Long,
+    onChange: (Long) -> Unit,
+) {
+    val typo = LocalVibiTypography.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(VibiSpacing.xs),
+    ) {
+        Text("$label ${formatTrimTime(positionMs)}", modifier = Modifier.weight(1f), style = typo.bodySm)
+        OutlinedButton(
+            modifier = Modifier.semantics { contentDescription = "$label 1초 앞으로" },
+            enabled = positionMs > minimumMs,
+            onClick = { onChange((positionMs - 1000L).coerceAtLeast(minimumMs)) },
+        ) { Text("−1초", style = typo.bodySm) }
+        OutlinedButton(
+            modifier = Modifier.semantics { contentDescription = "$label 1초 뒤로" },
+            enabled = positionMs < maximumMs,
+            onClick = { onChange((positionMs + 1000L).coerceAtMost(maximumMs)) },
+        ) { Text("+1초", style = typo.bodySm) }
     }
 }
 
@@ -265,21 +319,17 @@ private fun WaveformWithTrimOverlay(
                 .background(accent.copy(alpha = 0.22f))
                 .border(width = 1.dp, color = accent, shape = RoundedCornerShape(2.dp)),
         )
+        val msPerPx = if (totalWidthPx > 0f) source.toDouble() / totalWidthPx else 0.0
         TrimHandle(
             offsetX = startDp - handleHitWidth / 2,
             hitWidth = handleHitWidth,
             visualWidth = handleVisualWidth,
             visualColor = accent,
             gripColor = gripColor,
-            onDrag = { dxPx ->
-                if (totalWidthPx > 0f) {
-                    val deltaMs = (dxPx / totalWidthPx) * source
-                    val nextStart = (startMsState.value + deltaMs).toLong()
-                        .coerceIn(0L, endMsState.value)
-                    if (nextStart != startMsState.value) {
-                        onChangeState.value(nextStart, endMsState.value)
-                    }
-                }
+            positionMs = rangeStartMs,
+            msPerPx = msPerPx,
+            onPositionChange = { ms ->
+                onChangeState.value(ms.coerceIn(0L, endMsState.value), endMsState.value)
             },
         )
         TrimHandle(
@@ -288,15 +338,10 @@ private fun WaveformWithTrimOverlay(
             visualWidth = handleVisualWidth,
             visualColor = accent,
             gripColor = gripColor,
-            onDrag = { dxPx ->
-                if (totalWidthPx > 0f) {
-                    val deltaMs = (dxPx / totalWidthPx) * source
-                    val nextEnd = (endMsState.value + deltaMs).toLong()
-                        .coerceIn(startMsState.value, source)
-                    if (nextEnd != endMsState.value) {
-                        onChangeState.value(startMsState.value, nextEnd)
-                    }
-                }
+            positionMs = rangeEndMs,
+            msPerPx = msPerPx,
+            onPositionChange = { ms ->
+                onChangeState.value(startMsState.value, ms.coerceIn(startMsState.value, source))
             },
         )
     }
@@ -309,18 +354,29 @@ private fun TrimHandle(
     visualWidth: Dp,
     visualColor: Color,
     gripColor: Color,
-    onDrag: (dxPx: Float) -> Unit,
+    positionMs: Long,
+    msPerPx: Double,
+    onPositionChange: (Long) -> Unit,
 ) {
-    val onDragState = rememberUpdatedState(onDrag)
+    val latestPosition by rememberUpdatedState(positionMs)
+    val latestOnPositionChange by rememberUpdatedState(onPositionChange)
     Box(
         modifier = Modifier
             .offset(x = offsetX)
             .width(hitWidth)
             .fillMaxHeight()
-            .pointerInput(Unit) {
-                detectDragGestures { change, drag ->
+            .pointerInput(msPerPx) {
+                var startMs = 0L
+                var distancePx = 0.0
+                detectDragGestures(
+                    onDragStart = {
+                        startMs = latestPosition
+                        distancePx = 0.0
+                    },
+                ) { change, drag ->
                     change.consume()
-                    onDragState.value(drag.x)
+                    distancePx += drag.x
+                    latestOnPositionChange(startMs + (distancePx * msPerPx).roundToLong())
                 }
             },
         contentAlignment = Alignment.Center,
@@ -341,6 +397,11 @@ private fun formatSec(ms: Long): String {
     val m = total / 60
     val s = total % 60
     return if (s < 10) "${m}:0${s}" else "${m}:${s}"
+}
+
+private fun formatTrimTime(ms: Long): String {
+    val fraction = (ms.coerceAtLeast(0L) % 1000L).toString().padStart(3, '0').trimEnd('0')
+    return if (fraction.isEmpty()) formatSec(ms) else "${formatSec(ms)}.$fraction"
 }
 
 /** sheet 재진입 시 재추출 회피용 모듈 레벨 peaks 캐시. */

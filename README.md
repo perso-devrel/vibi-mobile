@@ -7,23 +7,14 @@ A mobile AI app that removes only the sounds you don't want from a video.
 
 ---
 
-## Quick start
+## 직접 빌드하기
 
-You don't need to run a backend yourself — point at the deployed BFF (`api.vibi.fm`) and it builds and runs right away.
-
-```bash
-# 1) Create local.properties (gitignored). Pointing at the deployed BFF means no local backend.
-#    sdk.dir=/Users/<you>/Library/Android/sdk
-#    BFF_BASE_URL=https://api.vibi.fm/
-
-# 2) Android build → cmp/build/outputs/apk/debug/cmp-debug.apk
-./gradlew :shared:build :cmp:assembleDebug
-
-# 3) iOS
-cd iosApp && xcodegen generate && open iosApp.xcodeproj
-```
-
-> `api.vibi.fm` is the **live backend** (real credits & accounts). For work that touches the backend, use the local setup under [Backend (vibi-bff)](#backend-vibi-bff).
+1. [vibi-bff](https://github.com/perso-devrel/vibi-bff)의 자체 실행 안내에 따라 본인의 Perso API 키와 공간 번호를 서버의 `.env`에 설정하고 서버를 실행합니다.
+2. `https://api.vibi.fm/`은 운영 서버입니다. 직접 빌드할 때는 Android의 `local.properties`와 iOS의 로컬 `.xcconfig`에서 `BFF_BASE_URL`을 본인의 서버 주소로 지정합니다.
+3. Android는 `local.properties`에 `GOOGLE_WEB_CLIENT_ID`를 설정하고, Android OAuth 클라이언트에는 앱 식별자와 사용하는 서명 키의 SHA-1을 등록합니다.
+4. iOS는 `iosApp/Configs/Auth.xcconfig.template`과 `Auth.release.xcconfig.template`을 각각 `Auth.xcconfig`, `Auth.release.xcconfig`로 복사합니다. 사용하는 구성에 본인의 서버 주소, `GOOGLE_OAUTH_IOS_CLIENT_ID`, `GOOGLE_OAUTH_IOS_REVERSED_CLIENT_ID`를 채웁니다.
+5. 서버의 `GOOGLE_OAUTH_CLIENT_IDS`에 앱이 보내는 Google ID 토큰의 대상 클라이언트 ID를 등록합니다. Apple 로그인을 쓸 때는 실제 iOS 앱 식별자를 `APPLE_OAUTH_CLIENT_IDS`에 등록하고 Apple 개발자 계정에서 로그인 기능을 활성화합니다.
+6. 아래의 빌드 명령으로 Android 또는 iOS 앱을 빌드합니다.
 
 ## Prerequisites
 
@@ -42,18 +33,27 @@ Create it at the repo root (gitignored):
 
 ```properties
 sdk.dir=/Users/<you>/Library/Android/sdk
-BFF_BASE_URL=https://api.vibi.fm/
+BFF_BASE_URL=http://10.0.2.2:8080/
 ```
 
 Set `BFF_BASE_URL` to match the **BFF you want to hit** — there is no mock interceptor:
 
 | Target | URL |
 |---|---|
-| Deployed BFF (no local backend) | `https://api.vibi.fm/` |
+| 직접 배포한 서버 | `https://bff.example.com/` |
 | Local BFF · Android emulator | `http://10.0.2.2:8080/` |
 | Local BFF · Android device | `http://192.168.x.x:8080/` (your Mac's LAN IP) |
 | Local BFF · iOS simulator | `http://localhost:8080/` or the Mac's LAN IP |
 | Local BFF · iOS device | the Mac's LAN IP |
+
+### 광고 식별자 설정
+
+광고를 사용하는 빌드는 플랫폼별 앱 ID와 보상형 광고 단위 ID를 각각 `ADMOB_APP_ID`, `ADMOB_REWARDED_UNIT_ID`에 지정합니다. Android는 `local.properties`, iOS는 해당 구성의 로컬 `.xcconfig`를 사용합니다. 기본 앱 ID는 공개 테스트용이며 보상형 단위 ID의 기본값은 비어 있습니다.
+
+### 앱 식별자 설정
+
+- Android는 `local.properties`의 `VIBI_APPLICATION_ID`로 설정합니다. Gradle 옵션 `-PVIBI_APPLICATION_ID=<식별자>`가 우선하며 기본값은 `com.vibi.app`입니다.
+- iOS는 `iosApp/Configs/Auth.xcconfig`와 `Auth.release.xcconfig`에 `PRODUCT_BUNDLE_IDENTIFIER`를 설정합니다. 기본값은 `com.vibi.ios`입니다.
 
 ### 2) Generate the iOS project (once for iOS builds, and whenever `project.yml` changes)
 
@@ -99,14 +99,7 @@ The `iosApp/` preBuildScripts call `:shared:embedAndSignAppleFrameworkForXcode` 
 
 The app calls **vibi-bff** (Kotlin/Ktor) for audio separation, rendering, and social login (Google + Apple). Every external API (Perso · Google tokeninfo · Apple JWKS) is handled only on the BFF; the client uses `/api/v2` exclusively. The only thing the client obtains directly is the **ID Token from the Google/Apple native SDK**, which it then exchanges with the BFF.
 
-**Two ways to connect:**
-
-- **Deployed** — `BFF_BASE_URL=https://api.vibi.fm/`. No local backend (the Quick start default).
-- **Run locally** — clone the sibling repo `../vibi-bff`, start it on `:8080`, and set `BFF_BASE_URL` to `10.0.2.2` / `localhost`. See `vibi-bff/README.md` for the exact run command and env.
-
-**BFF env (when running locally):** `GOOGLE_OAUTH_CLIENT_IDS` must include the `aud` (iOS / Android / Web client id) of the ID Token the mobile app sends. With Apple Sign In enabled, also `APPLE_OAUTH_CLIENT_IDS = com.vibi.ios`. See `vibi-bff/README.md` for the full table.
-
-**Current operational state:** free pre-launch — in-app purchase is disabled (`RuntimeFlags.iapEnabled = false`; only free credits are shown, and when the balance is insufficient an "I want this" demand tab appears instead of a purchase button). The separation cost is 1 credit per started 5 minutes (ceil, minimum 1), computed by the BFF. Separated stems are cached permanently for offline editing and preview. The authoritative definitions of the gating and cost formula live in code (`RuntimeFlags` KDoc, BFF).
+앱은 직접 실행하거나 사용 권한이 있는 BFF에 연결합니다. Google·Apple 로그인 설정은 [직접 빌드하기](#직접-빌드하기)를 참고하세요.
 
 ### Feature ↔ BFF mapping
 

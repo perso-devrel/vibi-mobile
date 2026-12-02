@@ -92,15 +92,15 @@ data class AudioSeparationUiState(
  * when the BFF adds a reason we haven't seen yet.
  */
 fun localizeProgressReason(reason: String?): String = when (reason) {
-    null, "" -> "Preparing"
-    "Enqueue Pending" -> "Queued"
-    "Slow Mode Pending" -> "Queued (slow mode)"
-    "Uploading" -> "Uploading"
-    "Transcribing" -> "Transcribing"
-    "Translating" -> "Translating"
-    "Generating Voice" -> "Separating audio"
-    "Completed" -> "Done"
-    "Failed" -> "Failed"
+    null, "" -> "준비 중"
+    "Enqueue Pending" -> "순서 대기 중"
+    "Slow Mode Pending" -> "순서 대기 중 (저속 모드)"
+    "Uploading" -> "업로드 중"
+    "Transcribing" -> "음성을 글로 옮기는 중"
+    "Translating" -> "번역 중"
+    "Generating Voice" -> "소리 분리 중"
+    "Completed" -> "완료"
+    "Failed" -> "실패"
     else -> reason
 }
 
@@ -110,10 +110,10 @@ fun localizeProgressReason(reason: String?): String = when (reason) {
  * the user's mental model.
  */
 fun stemDisplayLabel(stem: Stem): String = when {
-    stem.stemId == Stem.STEM_ID_BACKGROUND -> "Background (no reaction)"
-    stem.stemId == Stem.STEM_ID_BACKGROUND_REACTION -> "Background (with reaction)"
-    stem.stemId == Stem.STEM_ID_VOICE_ALL -> "All speakers"
-    stem.speakerIndex != null -> "Speaker ${stem.speakerIndex + 1}"
+    stem.stemId == Stem.STEM_ID_BACKGROUND -> "배경음 (반응 소리 제외)"
+    stem.stemId == Stem.STEM_ID_BACKGROUND_REACTION -> "배경음 (반응 소리 포함)"
+    stem.stemId == Stem.STEM_ID_VOICE_ALL -> "모든 목소리"
+    stem.speakerIndex != null -> "화자 ${stem.speakerIndex + 1}"
     else -> stem.label.ifBlank { stem.stemId }
 }
 
@@ -122,10 +122,10 @@ fun stemDisplayLabel(stem: Stem): String = when {
  * 처럼 Stem 객체가 없는 경로에서 사용. label 폴백이 stemId 본인.
  */
 fun stemDisplayLabelFromId(stemId: String): String = when {
-    stemId == Stem.STEM_ID_BACKGROUND -> "Background (no reaction)"
-    stemId == Stem.STEM_ID_BACKGROUND_REACTION -> "Background (with reaction)"
-    stemId == Stem.STEM_ID_VOICE_ALL -> "All speakers"
-    else -> Stem.speakerIndexFromId(stemId)?.let { "Speaker ${it + 1}" } ?: stemId
+    stemId == Stem.STEM_ID_BACKGROUND -> "배경음 (반응 소리 제외)"
+    stemId == Stem.STEM_ID_BACKGROUND_REACTION -> "배경음 (반응 소리 포함)"
+    stemId == Stem.STEM_ID_VOICE_ALL -> "모든 목소리"
+    else -> Stem.speakerIndexFromId(stemId)?.let { "화자 ${it + 1}" } ?: stemId
 }
 
 /**
