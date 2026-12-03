@@ -29,6 +29,14 @@ actual fun deleteLocalFile(path: String): Boolean {
     }
 }
 
+actual fun discardPickedVideoCopy(uri: String) {
+    val parts = uri.split('/')
+    if (parts.size != 3 || parts[0] != "picker_media" || parts[2] in setOf("", ".", "..")) return
+    if (!Regex("[A-Fa-f0-9]{8}(-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}").matches(parts[1])) return
+    val path = resolveStoredUriToPath(uri) ?: return
+    deleteLocalFile(path)
+}
+
 actual fun fileExists(path: String): Boolean = NSFileManager.defaultManager.fileExistsAtPath(path)
 
 actual fun generateId(): String = NSUUID().UUIDString()

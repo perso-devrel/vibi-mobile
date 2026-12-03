@@ -30,6 +30,12 @@ class UndoRedoManager<T>(private val maxHistory: Int = 50) {
         return state
     }
 
+    /** 파일 경로처럼 과거 편집에도 동일하게 적용해야 하는 외부 참조를 갱신한다. */
+    fun transformStates(transform: (T) -> T) {
+        for (i in undoStack.indices) undoStack[i] = transform(undoStack[i])
+        for (i in redoStack.indices) redoStack[i] = transform(redoStack[i])
+    }
+
     fun clear() {
         undoStack.clear()
         redoStack.clear()

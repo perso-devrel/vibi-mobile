@@ -146,7 +146,7 @@ private fun AudioInsertSheetBody(
                 errorMessage != null -> phase = Phase.Idle
                 // 너무 짧은 녹음 — 사용자 미스클릭 또는 권한 거부 후 즉시 stop 케이스.
                 durationMs < 500L -> {
-                    errorMessage = "Recording too short (${durationMs}ms). Please try again."
+                    errorMessage = "녹음이 너무 짧아요. 다시 녹음해 주세요."
                     phase = Phase.Idle
                 }
                 else -> phase = Phase.Preview(uri, recordedDurationMs = durationMs)
@@ -211,8 +211,8 @@ private fun AudioInsertSheetBody(
         val uri = previewUri ?: return@LaunchedEffect
         val info = audioMetadataExtractor.extract(uri)
         if (info == null || info.durationMs < 200L) {
-            errorMessage = "Recording is empty (${info?.durationMs ?: 0}ms). " +
-                "Check microphone permission (iOS Simulator uses the macOS host settings)."
+            errorMessage = "녹음된 소리가 없어요. " +
+                "마이크 접근 권한을 확인해 주세요."
             phase = Phase.Idle
             return@LaunchedEffect
         }
@@ -315,8 +315,8 @@ private fun AudioInsertSheetBody(
                             previewer.stop()
                             isPlaying = false
                         } else {
-                            previewer.play(p.uri, onComplete = { isPlaying = false })
                             isPlaying = true
+                            previewer.play(p.uri, onComplete = { isPlaying = false })
                         }
                     }
                 },
@@ -345,7 +345,7 @@ private fun IdleBody(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            text = if (mode == AudioInsertMode.Recording) "Preparing mic…" else "Waiting for file…",
+            text = if (mode == AudioInsertMode.Recording) "마이크 준비 중…" else "파일 선택 중…",
             color = tokens.mutedText,
             style = typo.bodySm,
         )
@@ -354,7 +354,7 @@ private fun IdleBody(
             onClick = if (mode == AudioInsertMode.Recording) onRecord else onPick,
         ) {
             Text(
-                text = if (mode == AudioInsertMode.Recording) "Start recording" else "Pick another file",
+                text = if (mode == AudioInsertMode.Recording) "녹음 시작" else "다른 파일 선택",
                 color = tokens.onBackgroundPrimary,
                 style = typo.bodySm,
             )
@@ -482,7 +482,7 @@ private fun FooterControls(
                 ) {
                     Icon(
                         imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (isPlaying) "Pause" else "Play",
+                        contentDescription = if (isPlaying) "미리듣기 정지" else "미리듣기 재생",
                         tint = tokens.onBackgroundPrimary,
                     )
                 }
@@ -490,7 +490,7 @@ private fun FooterControls(
                     modifier = Modifier.weight(1f).height(56.dp),
                     shape = VibiShape.lg,
                     onClick = onInsert,
-                ) { Text("Insert", style = typo.bodySm) }
+                ) { Text("삽입", style = typo.bodySm) }
             }
         }
     }
@@ -541,7 +541,7 @@ private fun SheetHeader(onDismiss: () -> Unit) {
         ) {
             Icon(
                 imageVector = Icons.Filled.Close,
-                contentDescription = "Close",
+                contentDescription = "닫기",
                 tint = tokens.onBackgroundPrimary,
             )
         }
@@ -647,14 +647,14 @@ private fun AudioInsertEntrySheetBody(
                 EntryCard(
                     icon = Icons.Filled.Mic,
                     iconTint = VoiceMemoRed,
-                    label = "Record now",
+                    label = "직접 녹음",
                     onClick = { onSelect(AudioInsertMode.Recording) },
                     modifier = Modifier.weight(1f),
                 )
                 EntryCard(
                     icon = Icons.Filled.UploadFile,
                     iconTint = tokens.onBackgroundPrimary,
-                    label = "Upload file",
+                    label = "오디오 파일 선택",
                     onClick = { onSelect(AudioInsertMode.Picker) },
                     modifier = Modifier.weight(1f),
                 )

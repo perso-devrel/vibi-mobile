@@ -5,7 +5,7 @@
 
 > ⚠️ **DRAFT — fill the `[bracketed]` placeholders before publishing.** This draft reflects the data flows actually present in the vibi app as of the date above. Have it reviewed by counsel familiar with GDPR (EU/EEA), the UK GDPR, the CCPA/CPRA (California), and Korea's PIPA before you ship it. Items that still need real values are listed in **§16 Open items**.
 
-This Privacy Policy explains how **[Legal Entity Name]** ("**vibi**", "**we**", "**us**", or "**our**") collects, uses, shares, and protects information when you use the **vibi** mobile application (the "**App**"; iOS bundle `com.vibi.ios`, Android package `com.vibi.cmp`) and related services (together, the "**Service**").
+This Privacy Policy explains how **[Legal Entity Name]** ("**vibi**", "**we**", "**us**", or "**our**") collects, uses, shares, and protects information when you use the **vibi** mobile application (the "**App**"; iOS bundle `com.vibi.ios`, Android package `com.vibi.app`) and related services (together, the "**Service**").
 
 By using the Service, you agree to the practices described here. If you do not agree, please do not use the Service.
 

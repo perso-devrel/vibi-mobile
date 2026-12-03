@@ -47,7 +47,7 @@ fun RenameDialog(
     VibiDialog(
         title = title,
         onDismiss = onDismiss,
-        primary = { VibiPrimaryButton("Save", onClick = { commit() }) },
+        primary = { VibiPrimaryButton("저장", onClick = { commit() }) },
     ) {
         OutlinedTextField(
             value = text,
@@ -62,7 +62,7 @@ fun RenameDialog(
                     IconButton(onClick = { text = "" }) {
                         Icon(
                             imageVector = Icons.Filled.Clear,
-                            contentDescription = "Clear",
+                            contentDescription = "입력 지우기",
                             tint = tokens.mutedText,
                         )
                     }

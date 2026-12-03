@@ -37,6 +37,8 @@ object RuntimeFlags {
      * **실제 동작 전제**: AdMob 앱/광고단위 ID + Info.plist(GADApplicationIdentifier) /
      * AndroidManifest(APPLICATION_ID) 설정 + AdMob 콘솔 SSV 콜백 URL 등록 필요. 미설정 시
      * 광고 로드 실패로 버튼이 비활성 유지(안전).
+     *
+     * 광고 식별자는 플랫폼별 로컬 설정에서 지정한다.
      */
-    const val rewardedAdsEnabled: Boolean = true
+    const val rewardedAdsEnabled: Boolean = false
 }

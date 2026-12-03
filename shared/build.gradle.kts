@@ -92,6 +92,10 @@ android {
     compileSdk = 36
     defaultConfig {
         minSdk = 24
+        buildConfigField(
+            "String", "ADMOB_REWARDED_UNIT_ID",
+            "\"${localProperties.getProperty("ADMOB_REWARDED_UNIT_ID", "")}\""
+        )
 
         // Android Google 로그인(Credential Manager)의 serverClientId. idToken 의 aud 가 되며
         // BFF GOOGLE_OAUTH_CLIENT_IDS 에 포함돼야 /auth/google 검증을 통과한다. local.properties

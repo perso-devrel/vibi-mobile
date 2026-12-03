@@ -7,10 +7,16 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.datasource.DataSourceException
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -22,7 +28,20 @@ actual fun rememberAudioPreviewer(): AudioPreviewerHandle {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val player = remember {
-        ExoPlayer.Builder(context).build()
+        val loadErrorPolicy = object : DefaultLoadErrorHandlingPolicy() {
+            override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+                val error = loadErrorInfo.exception
+                if (error is DataSourceException &&
+                    error.reason == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND
+                ) return C.TIME_UNSET
+                return super.getRetryDelayMsFor(loadErrorInfo)
+            }
+        }
+        ExoPlayer.Builder(context)
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(context).setLoadErrorHandlingPolicy(loadErrorPolicy)
+            )
+            .build()
     }
     // 파형 PlayBar 가 구독할 reactive state. iOS 와 동일 인터페이스.
     val progress = remember { mutableLongStateOf(0L) }
@@ -32,7 +51,8 @@ actual fun rememberAudioPreviewer(): AudioPreviewerHandle {
     }
     return remember(player, scope) {
         object : AudioPreviewerHandle {
-            private var pendingComplete: (() -> Unit)? = null
+            private var playbackRange: PreviewRange? = null
+            private var pendingComplete: ((PreviewOutcome) -> Unit)? = null
             // 재생 중 위치 폴링 job — play 마다 새로 시작, stop/finish 시 cancel.
             // onPositionDiscontinuity 는 seek/transition 에만 발화하므로 정상 재생 중에는
             // 이것이 없으면 progress 가 0 에 멈춰 WaveformPlayBar playhead 가 안 움직인다.
@@ -43,12 +63,14 @@ actual fun rememberAudioPreviewer(): AudioPreviewerHandle {
                         duration.longValue = player.duration.coerceAtLeast(0L)
                     }
                     if (state == Player.STATE_ENDED) {
-                        cancelPoll()
-                        progress.longValue = 0L
-                        pendingComplete?.invoke()
-                        pendingComplete = null
+                        finishPlayback(PreviewOutcome.FINISHED)
                     }
                 }
+                override fun onPlayerError(error: PlaybackException) {
+                    duration.longValue = 0L
+                    finishPlayback(PreviewOutcome.FAILED)
+                }
+
                 override fun onPositionDiscontinuity(
                     oldPosition: Player.PositionInfo,
                     newPosition: Player.PositionInfo,
@@ -71,14 +93,30 @@ actual fun rememberAudioPreviewer(): AudioPreviewerHandle {
                 pollJob = null
             }
 
-            override fun play(url: String, volume: Float, rate: Float, onComplete: () -> Unit) {
-                player.stop()
+            private fun finishPlayback(outcome: PreviewOutcome) {
+                cancelPoll()
+                progress.longValue = 0L
+                val onComplete = pendingComplete
+                pendingComplete = null
+                onComplete?.invoke(outcome)
+            }
+
+            override fun play(url: String, volume: Float, rate: Float, range: PreviewRange?, onComplete: (PreviewOutcome) -> Unit) {
+                stop()
                 pendingComplete = onComplete
                 player.volume = volume.coerceIn(0f, 1f)
                 player.playbackParameters = PlaybackParameters(rate.coerceIn(0.5f, 2.0f))
-                player.setMediaItem(MediaItem.fromUri(url))
+                playbackRange = range
+                val media = MediaItem.Builder().setUri(url)
+                if (range != null) {
+                    media.setClippingConfiguration(
+                        MediaItem.ClippingConfiguration.Builder().setEndPositionMs(range.endMs).build()
+                    )
+                }
+                val startMs = range?.startMs ?: 0L
+                player.setMediaItem(media.build(), startMs)
                 player.prepare()
-                progress.longValue = 0L
+                progress.longValue = startMs
                 player.playWhenReady = true
                 // 50ms 폴링 — iOS AudioPreviewer 와 동일 해상도. STATE_ENDED / stop 에서 cancel.
                 cancelPoll()
@@ -94,6 +132,7 @@ actual fun rememberAudioPreviewer(): AudioPreviewerHandle {
             override fun stop() {
                 cancelPoll()
                 pendingComplete = null
+                playbackRange = null
                 player.stop()
                 progress.longValue = 0L
                 duration.longValue = 0L
@@ -101,7 +140,8 @@ actual fun rememberAudioPreviewer(): AudioPreviewerHandle {
 
             override fun seekTo(ms: Long) {
                 val total = duration.longValue
-                val target = if (total > 0L) ms.coerceIn(0L, total) else ms.coerceAtLeast(0L)
+                val target = playbackRange?.let { ms.coerceIn(it.startMs, it.endMs) }
+                    ?: if (total > 0L) ms.coerceIn(0L, total) else ms.coerceAtLeast(0L)
                 player.seekTo(target)
                 progress.longValue = target
             }

@@ -11,5 +11,6 @@ import androidx.compose.runtime.Composable
  */
 @Composable
 expect fun rememberMediaPickerLauncher(
+    onReadFailure: () -> Unit = {},
     onPicked: (uri: String) -> Unit
 ): () -> Unit

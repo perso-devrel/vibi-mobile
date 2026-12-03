@@ -103,7 +103,7 @@ fun EditActionsPanel(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Close,
-                            contentDescription = "Close",
+                            contentDescription = "닫기",
                             tint = tokens.onBackgroundPrimary,
                         )
                     }
@@ -141,7 +141,7 @@ fun EditActionsPanel(
                 ) {
                     Icon(
                         Icons.AutoMirrored.Filled.VolumeUp,
-                        contentDescription = "Volume",
+                        contentDescription = "음량",
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -157,7 +157,7 @@ fun EditActionsPanel(
             ) {
                 Icon(
                     Icons.Filled.Speed,
-                    contentDescription = "Speed",
+                    contentDescription = "속도",
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -184,7 +184,7 @@ fun EditActionsPanel(
             ) {
                 Icon(
                     Icons.Filled.Delete,
-                    contentDescription = "Delete",
+                    contentDescription = "삭제",
                     modifier = Modifier.size(20.dp),
                     tint = tokens.accent,
                 )
@@ -219,9 +219,9 @@ fun EditActionsPanel(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text("Volume ${(sliderVal * 100).toInt()}%", style = typo.bodySm, color = tokens.mutedText)
+                    Text("음량 ${(sliderVal * 100).toInt()}%", style = typo.bodySm, color = tokens.mutedText)
                     if (onApplyVolume != null) {
-                        TextButton(onClick = { onApplyVolume(sliderVal) }) { Text("Apply") }
+                        TextButton(onClick = { onApplyVolume(sliderVal) }) { Text("적용") }
                     }
                 }
                 Slider(
@@ -250,9 +250,9 @@ fun EditActionsPanel(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     val pct = (sliderVal * 100).toInt()
-                    Text("Speed ${pct}%", style = typo.bodySm, color = tokens.mutedText)
+                    Text("속도 ${pct}%", style = typo.bodySm, color = tokens.mutedText)
                     if (onApplySpeed != null) {
-                        TextButton(onClick = { onApplySpeed(sliderVal) }) { Text("Apply") }
+                        TextButton(onClick = { onApplySpeed(sliderVal) }) { Text("적용") }
                     }
                 }
                 Slider(

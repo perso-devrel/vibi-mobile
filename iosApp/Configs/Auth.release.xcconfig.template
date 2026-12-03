@@ -1,3 +1,6 @@
+// 앱 식별자 변경 시 아래 주석을 풀고 값을 지정합니다. 기본값은 com.vibi.ios입니다.
+// PRODUCT_BUNDLE_IDENTIFIER = com.example.vibi
+
 // Release 빌드 (App Store / TestFlight) 전용 xcconfig.
 //
 // 이 파일은 template — Auth.release.xcconfig 로 복사 후 production 값을 채워라.

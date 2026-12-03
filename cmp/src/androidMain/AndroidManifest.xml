@@ -26,7 +26,7 @@
         <!-- AdMob 앱 ID (프로덕션). 누락/오형식이면 Ads SDK init 이 크래시하므로 반드시 존재해야 함. -->
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
-            android:value="ca-app-pub-4825847811436125~6888367190" />
+            android:value="${admobAppId}" />
         <!-- 기본 세로 잠금 (iOS 기본 .portrait 동등). 풀스크린 영상 재생 시에만 LockLandscape 가
              requestedOrientation 을 SENSOR_LANDSCAPE 로 flip 해 가로 허용. configChanges 로 그 회전
              (및 시스템 폰트/다크모드/키보드 변화)에서 Activity 재생성을 막아 스플래시 리셋·상태 유실 방지

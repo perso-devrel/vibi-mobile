@@ -54,12 +54,12 @@ class LoginViewModel(
                     _state.value = UiState.Error(
                         when {
                             e is SignInTimeoutException ->
-                                "Sign-in is taking too long. Please check your connection and try again."
+                                "로그인 응답이 늦어지고 있어요. 네트워크 연결을 확인하고 다시 시도해 주세요."
                             // 탈퇴 후 30일 재가입 차단 (BFF 403 recently_deleted) — 일반 실패와
                             // 구분해 정확한 사유를 안내. 30일은 BFF REJOIN_BLOCK 과 동기.
                             e is RecentlyDeletedAccountException ->
-                                "This account was recently deleted. You can sign up again 30 days after deletion."
-                            else -> "Sign-in failed"
+                                "최근 탈퇴한 계정이에요. 탈퇴일로부터 30일이 지나면 다시 가입할 수 있어요."
+                            else -> "로그인하지 못했어요. 다시 시도해 주세요."
                         }
                     )
                 },

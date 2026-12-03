@@ -59,6 +59,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -101,6 +104,7 @@ import com.vibi.cmp.ui.components.VibiDialog
 import com.vibi.cmp.ui.components.VibiPrimaryButton
 import com.vibi.cmp.platform.RuntimeFlags
 import com.vibi.cmp.platform.StemMixerSource
+import com.vibi.shared.platform.sourceFileName
 import com.vibi.cmp.platform.rememberMediaPickerLauncher
 import com.vibi.cmp.ui.account.FreeCreditsUsedNote
 import com.vibi.cmp.platform.rememberStemMixer
@@ -184,6 +188,37 @@ fun TimelineScreen(
     val viewModel: TimelineViewModel = koinInject { parametersOf(projectId) }
     val state by viewModel.uiState.collectAsState()
 
+    val missingSourceContent: @Composable (String, Modifier) -> Unit = { uri, modifier ->
+        key(uri) {
+            val pick = rememberMediaPickerLauncher(onReadFailure = viewModel::onSourcePickerFailed) {
+                viewModel.onRelinkVideo(uri, it)
+            }
+            Column(
+                modifier = modifier.background(Color.Black).verticalScroll(rememberScrollState()).padding(VibiSpacing.sm),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text("원본 영상을 찾을 수 없어요", color = Color.White)
+                Text(
+                    text = sourceFileName(uri),
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = state.relinkError ?: "같은 원본을 선택하면 자른 구간과 음량이 유지돼요.",
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Button(enabled = state.relinkingSource == null, onClick = {
+                    viewModel.onPausePlayback()
+                    pick()
+                }) {
+                    Text(if (state.relinkingSource == null) "원본 다시 선택" else "영상 확인 중")
+                }
+            }
+        }
+    }
     // 이름 변경 다이얼로그 상태 (순수 표시용 — 저장/렌더 동작 무관).
     //  - 프로젝트 제목: 헤더 제목 탭으로 open.
     //  - 음원·녹음: SoundDeck 카드 연필 탭으로 대상 clipId set.
@@ -272,24 +307,8 @@ fun TimelineScreen(
             stemMixer.setVolume(sel.stemId, v)
         }
     }
-    // playback position 진입/이탈 시 active group + video mute 동시 toggle.
-    // playbackPositionMs (200ms tick) 직접 의존하면 매 tick 마다 LaunchedEffect 가 cancel/restart 돼
-    // coroutine churn. derivedStateOf 로 (directive id, inRange, isPlaying) Triple 만 추출해 상태
-    // 변화 순간만 trigger.
-    val stemSyncKey by remember(activeDirective, state.previewMode) {
-        derivedStateOf {
-            val dir = activeDirective
-            // previewMode 도 키에 포함 — ORIGINAL ↔ MIX 토글이 즉시 반영되도록 4-tuple 로 확장.
-            val mode = state.previewMode
-            if (dir == null) StemSyncKey(null, false, state.isPlaying, mode)
-            else StemSyncKey(
-                directiveId = dir.id,
-                inRange = state.playbackPositionMs in dir.rangeStartMs..dir.rangeEndMs,
-                isPlaying = state.isPlaying,
-                previewMode = mode,
-            )
-        }
-    }
+    // 같은 구간에서는 재생 위치만 바뀌어도 믹서를 다시 시작하지 않는다.
+    val stemSyncKey = StemSyncKey(activeDirective?.id, activeDirective != null, state.isPlaying, state.previewMode)
     LaunchedEffect(stemSyncKey) {
         val key = stemSyncKey
         // ORIGINAL 모드 — directive 무관하게 mixer pause + video 항상 unmute.
@@ -484,7 +503,7 @@ fun TimelineScreen(
         }
     }
     val playerItems: List<com.vibi.cmp.platform.VideoPlayerItem> = remember(
-        videoSegs, state.videoUri, state.runtimeVideoMutedForDirective,
+        videoSegs, state.videoUri, state.runtimeVideoMutedForDirective, state.previewMode,
     ) {
         if (state.videoUri.isEmpty()) {
             emptyList()
@@ -495,7 +514,11 @@ fun TimelineScreen(
                     trimStartMs = seg.trimStartMs,
                     trimEndMs = seg.effectiveTrimEndMs,
                     speedScale = seg.speedScale,
-                    volumeScale = if (state.runtimeVideoMutedForDirective) 0f else seg.volumeScale,
+                    volumeScale = when {
+                        state.previewMode == PreviewMode.ORIGINAL -> 1f
+                        state.runtimeVideoMutedForDirective -> 0f
+                        else -> seg.volumeScale
+                    },
                 )
             }
         }
@@ -503,7 +526,7 @@ fun TimelineScreen(
     // BGM 재생 sync — 인라인/풀스크린 무관하게 1회만. 두 군데서 호출하면 audio engine 충돌.
     if (state.videoUri.isNotEmpty()) {
         com.vibi.cmp.platform.BgmPlaybackSync(
-            clips = if (state.isSegmentEditMode) emptyList() else state.bgmClips,
+            clips = if (state.isSegmentEditMode || state.previewMode == PreviewMode.ORIGINAL) emptyList() else state.bgmClips,
             isPlaying = state.isPlaying,
             currentMs = state.playbackPositionMs,
         )
@@ -512,6 +535,18 @@ fun TimelineScreen(
     var fullscreenOpen by remember { mutableStateOf(false) }
     // 가로 회전 허용 — Android 는 force-rotate, iOS 는 plist + AppDelegate flag flip (수동 회전).
     com.vibi.cmp.platform.LockLandscape(enabled = fullscreenOpen)
+
+    // Dialog와 ModalBottomSheet는 자체 창이 먼저 뒤로가기를 처리한다.
+    // 같은 창에 그리는 녹음·삽입 패널과 전체 화면은 여기서 위에 있는 것부터 닫는다.
+    com.vibi.cmp.platform.AndroidBackHandler {
+        when {
+            state.saveStatus is SaveStatus.RUNNING || state.shareStatus is ShareStatus.RUNNING -> Unit
+            audioInsertMode != null -> audioInsertMode = null
+            audioEntryOpen -> audioEntryOpen = false
+            fullscreenOpen -> fullscreenOpen = false
+            else -> onBack()
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize().background(tokens.backgroundPrimary)) {
     val bottomTarget = state.bottomActionTarget()
@@ -539,18 +574,18 @@ fun TimelineScreen(
         ) {
             Box(
                 modifier = Modifier
-                    .size(VibiSpacing.xl)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .background(tokens.chipBg)
-                    .clickable(onClick = onBack),
+                    .clickable(role = Role.Button, onClick = onBack),
                 contentAlignment = Alignment.Center
             ) {
-                Text("‹", color = tokens.onBackgroundPrimary, style = typo.titleLg)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "뒤로 가기", tint = tokens.onBackgroundPrimary)
             }
-            // 헤더 제목 = 프로젝트 이름. 탭하면 이름 변경 다이얼로그. 미지정 시 "Untitled".
+            // 헤더 제목 = 프로젝트 이름. 탭하면 이름 변경 다이얼로그. 미지정 시 "제목 없는 프로젝트".
             // 표시용일 뿐 — 저장/렌더/내보내기 파일명과 무관.
             Text(
-                text = state.projectTitle?.takeIf { it.isNotBlank() } ?: "Untitled",
+                text = state.projectTitle?.takeIf { it.isNotBlank() } ?: "제목 없는 프로젝트",
                 // displaySm 은 EB Garamond (serif display) — 화면 다른 텍스트가 모두 Inter (body)
                 // 라 혼자 튀어보임. body family 의 titleLg 기반에 displaySm 크기(20sp) + Bold 유지.
                 style = typo.titleLg.copy(fontSize = 20.sp),
@@ -560,7 +595,7 @@ fun TimelineScreen(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .weight(1f)
-                    .clickable { renameProjectOpen = true },
+                    .clickable(onClickLabel = "프로젝트 이름 변경", role = Role.Button) { renameProjectOpen = true },
             )
             val saving = state.saveStatus is SaveStatus.RUNNING
             val sharing = state.shareStatus is ShareStatus.RUNNING
@@ -582,10 +617,10 @@ fun TimelineScreen(
                 ),
                 elevation = null,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = VibiSpacing.xs, vertical = 0.dp),
-                modifier = Modifier.height(VibiSpacing.xl),
+                modifier = Modifier.heightIn(min = 48.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Export", style = typo.bodySm)
+                    Text("내보내기", style = typo.bodySm)
                     if (isSaved || isShared) {
                         Spacer(Modifier.width(VibiSpacing.xxs))
                         Icon(
@@ -614,6 +649,32 @@ fun TimelineScreen(
         }
 
 
+        val saveFailed = state.saveStatus is SaveStatus.FAILED
+        val shareFailed = state.shareStatus is ShareStatus.FAILED
+        if (saveFailed || shareFailed) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(VibiSpacing.xs),
+            ) {
+                Text(
+                    text = if (saveFailed) "영상을 저장하지 못했어요." else "영상을 공유하지 못했어요.",
+                    modifier = Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.error,
+                    style = typo.bodySm,
+                )
+                OutlinedButton(
+                    enabled = !saveAnyJobRunning && state.segments.isNotEmpty() &&
+                        state.saveStatus !is SaveStatus.RUNNING && state.shareStatus !is ShareStatus.RUNNING,
+                    onClick = {
+                        if (saveFailed) viewModel.onSaveExport() else viewModel.onShareExport()
+                    },
+                ) {
+                    Text("다시 시도", style = typo.bodySm)
+                }
+            }
+        }
+
         // 비디오 프리뷰 (inline)
         Box(
             modifier = Modifier
@@ -626,6 +687,7 @@ fun TimelineScreen(
             if (state.videoUri.isNotEmpty() && !fullscreenOpen) {
                 VideoPlayer(
                     items = playerItems,
+                    missingSourceContent = missingSourceContent,
                     isPlaying = state.isPlaying,
                     seekToMs = state.playbackPositionMs.takeIf { state.videoDurationMs > 0 },
                     onPositionChanged = { ms -> viewModel.onUpdatePlaybackPosition(ms) },
@@ -652,14 +714,19 @@ fun TimelineScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Add,
-                            contentDescription = "Add video",
+                            contentDescription = null,
                             tint = Color.White,
                         )
                     }
-                    Text("Add video", color = Color.White, style = typo.bodySm)
+                    Text("영상 추가", color = Color.White, style = typo.bodySm)
                 }
             }
 
+        }
+
+        if (playerItems.isNotEmpty() && (allDirectives.isNotEmpty() || state.bgmClips.isNotEmpty() ||
+                videoSegs.any { it.volumeScale != 1f } || state.previewMode == PreviewMode.ORIGINAL)) {
+            com.vibi.cmp.ui.timeline.sounddeck.ABPreviewBar(state.previewMode, viewModel::onTogglePreviewMode)
         }
 
         // Transport row — 좌: 전체화면 / 중앙: 재생 정지 / 우: undo·redo. 세 영역을 Box 의 align 으로
@@ -701,7 +768,7 @@ fun TimelineScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Fullscreen,
-                                contentDescription = "Fullscreen",
+                                contentDescription = "전체 화면",
                                 tint = tokens.onBackgroundPrimary,
                                 modifier = Modifier.size(iconSize),
                             )
@@ -711,7 +778,8 @@ fun TimelineScreen(
                             modifier = Modifier
                                 .size(sideBtnSize)
                                 .clip(CircleShape)
-                                .clickable { viewModel.onSplitAtPlayhead() },
+                                .clickable(role = Role.Button) { viewModel.onSplitAtPlayhead() }
+                                .semantics { contentDescription = "재생 위치에서 영상 나누기" },
                             contentAlignment = Alignment.Center
                         ) {
                             // SplitIcon 은 Canvas 가 박스를 꽉 채워(가로 76%·세로 64%) 내부 패딩이 있는
@@ -735,7 +803,7 @@ fun TimelineScreen(
                     ) {
                         Icon(
                             imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                            contentDescription = if (state.isPlaying) "Pause" else "Play",
+                            contentDescription = if (state.isPlaying) "일시정지" else "재생",
                             tint = tokens.backgroundPrimary,
                             modifier = Modifier.size(iconSize),
                         )
@@ -779,7 +847,7 @@ fun TimelineScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Undo,
-                            contentDescription = "Undo",
+                            contentDescription = "실행 취소",
                             tint = if (state.canUndo) tokens.onBackgroundPrimary else tokens.chipContentDisabled,
                             modifier = Modifier.size(iconSize),
                         )
@@ -793,7 +861,7 @@ fun TimelineScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Redo,
-                            contentDescription = "Redo",
+                            contentDescription = "다시 실행",
                             tint = if (state.canRedo) tokens.onBackgroundPrimary else tokens.chipContentDisabled,
                             modifier = Modifier.size(iconSize),
                         )
@@ -930,7 +998,7 @@ fun TimelineScreen(
             )
             if (state.isRangeSelecting) {
                 Text(
-                    "Range ${state.pendingRangeStartMs / 1000}s – ${state.pendingRangeEndMs / 1000}s · Time ${state.playbackPositionMs / 1000}s",
+                    "선택 구간 ${state.pendingRangeStartMs / 1000}초~${state.pendingRangeEndMs / 1000}초 · 재생 위치 ${state.playbackPositionMs / 1000}초",
                     style = typo.bodySm,
                     color = tokens.accent
                 )
@@ -959,7 +1027,7 @@ fun TimelineScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(VibiSpacing.xs),
                     ) {
-                        Text("Separating audio…", style = typo.bodySm, color = tokens.onBackgroundPrimary)
+                        Text("소리 분리 중…", style = typo.bodySm, color = tokens.onBackgroundPrimary)
                         LinearProgressIndicator(
                             progress = { (selectedProcessing.progress / 100f).coerceIn(0f, 1f) },
                             modifier = Modifier.weight(1f),
@@ -983,7 +1051,7 @@ fun TimelineScreen(
                                     cancelWarnToken = token
                                 }
                             },
-                        ) { Text("Cancel separation") }
+                        ) { Text("분리 취소") }
                     }
                 }
             }
@@ -1007,11 +1075,11 @@ fun TimelineScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Audio", style = typo.titleSm, color = tokens.onBackgroundPrimary)
+                    Text("오디오", style = typo.titleSm, color = tokens.onBackgroundPrimary)
                     if (state.separationDirectives.isNotEmpty()) {
                         Spacer(Modifier.width(VibiSpacing.xs))
                         Text(
-                            "Tap a range to adjust the sounds",
+                            "구간을 눌러 소리를 조절하세요",
                             style = typo.bodySm,
                             color = tokens.mutedText,
                         )
@@ -1076,16 +1144,6 @@ fun TimelineScreen(
 
         Spacer(Modifier.height(VibiSpacing.xs))
 
-        // 저장 상태 메시지 (실패 시) — 헤더 저장 버튼이 진행률을 자체 표시하므로
-        // running/done 은 별도 표시 안 함. 실패 메시지만 사용자에게 알림.
-        when (val s = state.saveStatus) {
-            is SaveStatus.FAILED -> Text(
-                s.message,
-                color = Color(0xFFFF6B6B),
-                style = typo.bodySm,
-            )
-            else -> Unit
-        }
         } // 사운드덱 스크롤 Column 끝
 
         // 영상/BGM 편집 액션바 — overlay 가 아니라 컬럼 in-flow 최하단. 나타날 때 덱(weight)을 밀어올려
@@ -1097,10 +1155,6 @@ fun TimelineScreen(
             modifier = Modifier.fillMaxWidth(),
         )
     }
-
-    // A/B (원본/내믹스) 미리듣기 바는 UI 에서 일단 제거 — 추후 재추가 예정. VM 의 [state.previewMode] +
-    // [TimelineViewModel.onTogglePreviewMode] + [sounddeck/ABPreviewBar.kt] composable 은 그대로 두어
-    // 다시 띄울 때 한 줄 Box 호출만 복구하면 됨.
 
     // 전체화면 overlay — Dialog 대신 일반 Box overlay 로 (iOS Dialog 는 sheet 스타일 modal 이라
     // 배경이 비치고 시스템 bar 영역이 채워지지 않음). 본 Box 는 outer Box(=fillMaxSize) 의 마지막
@@ -1114,6 +1168,7 @@ fun TimelineScreen(
             // 영상 본체 — 전체 화면 letterbox. 영상이 채우지 못한 영역은 Box 의 캔버스 색이 보임.
             VideoPlayer(
                 items = playerItems,
+                missingSourceContent = missingSourceContent,
                 isPlaying = state.isPlaying,
                 seekToMs = state.playbackPositionMs.takeIf { state.videoDurationMs > 0 },
                 onPositionChanged = { ms -> viewModel.onUpdatePlaybackPosition(ms) },
@@ -1141,44 +1196,17 @@ fun TimelineScreen(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Exit fullscreen",
+                        contentDescription = "전체 화면 닫기",
                         tint = tokens.onBackgroundPrimary,
                         modifier = Modifier.size(24.dp),
                     )
                 }
                 Spacer(modifier = Modifier.weight(1f))
-                // 원본·내믹스 segmented control — VM 의 [state.previewMode] 가 source of truth.
-                // 초기값은 [TimelineUiState.previewMode] 기본인 PreviewMode.MIX (= 내믹스). 2-모드라
-                // binary flip 으로 충분. 색은 tokens 페어링 — 양 테마 모두 contrast 보장.
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(tokens.onBackgroundPrimary.copy(alpha = 0.10f))
-                        .padding(2.dp),
-                ) {
-                    listOf(
-                        com.vibi.shared.ui.timeline.PreviewMode.ORIGINAL to "Original",
-                        com.vibi.shared.ui.timeline.PreviewMode.MIX to "My mix",
-                    ).forEach { (mode, label) ->
-                        val selected = state.previewMode == mode
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(if (selected) tokens.onBackgroundPrimary else Color.Transparent)
-                                .clickable(enabled = !selected) {
-                                    if (!selected) viewModel.onTogglePreviewMode()
-                                }
-                                .padding(horizontal = VibiSpacing.sm, vertical = 6.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                label,
-                                color = if (selected) tokens.backgroundPrimary else tokens.onBackgroundPrimary,
-                                style = typo.bodySm,
-                            )
-                        }
-                    }
-                }
+                com.vibi.cmp.ui.timeline.sounddeck.ABPreviewBar(
+                    mode = state.previewMode,
+                    onToggle = viewModel::onTogglePreviewMode,
+                    modifier = Modifier.width(216.dp),
+                )
                 Spacer(modifier = Modifier.weight(1f))
                 // 우측 spacer — back 버튼과 같은 너비로 토글이 정확히 중앙 위치.
                 Box(modifier = Modifier.size(40.dp))
@@ -1202,7 +1230,7 @@ fun TimelineScreen(
                 ) {
                     Icon(
                         imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (state.isPlaying) "Pause" else "Play",
+                        contentDescription = if (state.isPlaying) "일시정지" else "재생",
                         tint = tokens.onBackgroundPrimary,
                         modifier = Modifier.size(28.dp),
                     )
@@ -1266,12 +1294,8 @@ fun TimelineScreen(
         onDismiss = { audioInsertMode = null },
     )
 
-    // 저장/공유 진행 오버레이 — iOS 사진 앱 영상편집 "완료" 대기와 동일한 결정형 원형 링.
-    // 실제 진행률(업로드→서버 렌더→다운로드 합산 percent)만큼 회색 트랙 위 호가 시계방향으로 채워진다.
-    // % 텍스트 없이 미니멀. 진행 중 화면을 살짝 dim 처리하고 터치를 차단(하단 UI 오조작 방지).
-    // outer Box 의 마지막 child → 최상단 z-order. 100% 도달 후 status 가 DONE/IDLE 로 바뀌면 자연 사라짐.
-    val exportPercent = (state.saveStatus as? SaveStatus.RUNNING)?.progress
-        ?: (state.shareStatus as? ShareStatus.RUNNING)?.progress
+    val saveProgress = (state.saveStatus as? SaveStatus.RUNNING)?.progress
+    val exportPercent = saveProgress ?: (state.shareStatus as? ShareStatus.RUNNING)?.progress
     if (exportPercent != null) {
         // 진행률이 단계적으로(0→30 업로드, 40→89 렌더, 90→100 다운로드) 튀므로 보간해 연속적으로 채워지게.
         val animatedProgress by animateFloatAsState(
@@ -1290,14 +1314,24 @@ fun TimelineScreen(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            CircularProgressIndicator(
-                progress = { animatedProgress },
-                modifier = Modifier.size(56.dp),
-                color = tokens.onBackgroundPrimary,
-                trackColor = tokens.onBackgroundPrimary.copy(alpha = 0.22f),
-                strokeWidth = 3.dp,
-                strokeCap = StrokeCap.Round,
-            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(VibiSpacing.sm),
+            ) {
+                CircularProgressIndicator(
+                    progress = { animatedProgress },
+                    modifier = Modifier.size(56.dp),
+                    color = tokens.onBackgroundPrimary,
+                    trackColor = tokens.onBackgroundPrimary.copy(alpha = 0.22f),
+                    strokeWidth = 3.dp,
+                    strokeCap = StrokeCap.Round,
+                )
+                Text(
+                    text = if (saveProgress != null) "영상 저장 중" else "공유할 영상 준비 중",
+                    color = tokens.onBackgroundPrimary,
+                    style = typo.bodyMd,
+                )
+            }
         }
     }
     } // close Box wrapper
@@ -1342,7 +1376,7 @@ fun TimelineScreen(
         val preview = prompt.costPreview
         val insufficient = preview?.sufficient == false
         VibiDialog(
-            title = "Isolate vocals",
+            title = "목소리만 남기기",
             onDismiss = { viewModel.onDismissBgmRemovalCost() },
             // IAP 오픈 시 부족 → Buy credits. 무료 출시면 구매 진입이 없어 primary 를 비우고
             // X(닫기)만 남긴다 — 구매/수요 유도 없음. 그 외엔 Confirm.
@@ -1350,7 +1384,7 @@ fun TimelineScreen(
                 insufficient && RuntimeFlags.iapEnabled -> {
                     {
                         VibiPrimaryButton(
-                            "Buy credits",
+                            "크레딧 구매",
                             onClick = {
                                 viewModel.onDismissBgmRemovalCost()
                                 viewModel.onRequestBuyCredits()
@@ -1362,7 +1396,7 @@ fun TimelineScreen(
                 else -> {
                     {
                         VibiPrimaryButton(
-                            "Confirm",
+                            "확인",
                             enabled = preview != null,  // fetch 미완료 동안 confirm 잠시 disable
                             onClick = { viewModel.onConfirmBgmRemovalCost() },
                         )
@@ -1376,12 +1410,12 @@ fun TimelineScreen(
             } else {
                 Text(
                     text = when {
-                        preview == null -> "Checking credit balance…"
+                        preview == null -> "남은 크레딧 확인 중…"
                         insufficient ->
-                            "This separation needs ${preview.credits} credits, " +
-                                "but you only have ${preview.balance}."
-                        else -> "This separation will use ${preview.credits} credits " +
-                            "(balance: ${preview.balance})."
+                            "분리에 ${preview.credits}크레딧이 필요해요. " +
+                                "현재 잔액은 ${preview.balance}크레딧이에요."
+                        else -> "분리에 ${preview.credits}크레딧을 사용해요. " +
+                            "현재 잔액은 ${preview.balance}크레딧이에요."
                     },
                     style = typo.bodySm,
                     color = if (insufficient) MaterialTheme.colorScheme.error
@@ -1394,9 +1428,9 @@ fun TimelineScreen(
     // 프로젝트 이름 변경 — 헤더 제목 탭. 표시용일 뿐 저장/렌더 동작과 무관.
     if (renameProjectOpen) {
         RenameDialog(
-            title = "Rename project",
+            title = "프로젝트 이름 변경",
             currentName = state.projectTitle.orEmpty(),
-            placeholder = "Untitled",
+            placeholder = "제목 없는 프로젝트",
             onConfirm = { newName ->
                 viewModel.onRenameProject(newName)
                 renameProjectOpen = false
@@ -1409,7 +1443,7 @@ fun TimelineScreen(
     val renameBgmClip = renameBgmTargetId?.let { id -> state.bgmClips.firstOrNull { it.id == id } }
     if (renameBgmClip != null) {
         RenameDialog(
-            title = "Rename audio",
+            title = "오디오 이름 변경",
             // 진입 시 현재 카드에 표시되는 이름을 기본값으로 — 커스텀명 없으면 자동 라벨(파일명/"Recording N").
             // 카드 라벨 계산(SoundCardModel)과 동일 규칙: recording ordinal = createdAt 정렬 내 순번.
             currentName = renameBgmClip.customName?.takeIf { it.isNotBlank() }
@@ -1421,7 +1455,7 @@ fun TimelineScreen(
                         .withIndex().firstOrNull { it.value.id == renameBgmClip.id }
                         ?.let { it.index + 1 },
                 ),
-            placeholder = "Audio name",
+            placeholder = "오디오 이름",
             onConfirm = { newName ->
                 viewModel.onRenameBgmClip(renameBgmClip.id, newName)
                 renameBgmTargetId = null
@@ -1436,11 +1470,11 @@ fun TimelineScreen(
         var dontShowAgain by remember(token) { mutableStateOf(false) }
         // 우측 상단 X = 기존 "Keep processing" 과 동일하게 그냥 닫기(폴링 유지).
         VibiDialog(
-            title = "Stop audio separation?",
+            title = "소리 분리를 중단할까요?",
             onDismiss = { cancelWarnToken = null },
             primary = {
                 VibiPrimaryButton(
-                    "Stop separation",
+                    "분리 중단",
                     destructive = true,
                     onClick = {
                         if (dontShowAgain) viewModel.setSkipSeparationCancelWarning(true)
@@ -1452,8 +1486,8 @@ fun TimelineScreen(
             },
         ) {
             Text(
-                "Separation will stop and this part keeps its original audio. " +
-                    "Credits already used won't be refunded.",
+                "분리를 중단하면 이 구간에는 원본 소리가 남아요. " +
+                    "이미 사용한 크레딧은 환불되지 않아요.",
                 style = typo.bodySm,
                 color = tokens.mutedText,
             )
@@ -1470,7 +1504,7 @@ fun TimelineScreen(
                     ),
                 )
                 Text(
-                    "Don't show this again",
+                    "다시 보지 않기",
                     style = typo.bodySm,
                     color = tokens.onBackgroundPrimary,
                 )
@@ -1647,7 +1681,7 @@ private fun ChevronThumb(
             imageVector = if (side == BgmTrimSide.Start)
                 Icons.AutoMirrored.Filled.KeyboardArrowLeft
             else Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = if (side == BgmTrimSide.Start) "Trim start" else "Trim end",
+            contentDescription = if (side == BgmTrimSide.Start) "구간 시작" else "구간 끝",
             tint = gripColor,
             modifier = Modifier.size(TimelineBarSpec.ChevronIconSize),
         )
@@ -2918,7 +2952,7 @@ private fun TimelineActionBottomBar(
                     onSpeedChange = { viewModel.onUpdatePendingRangeSpeed(it) },
                     onApplySpeed = { viewModel.onApplyRangeSpeed(it) },
                     secondaryActionIcon = Icons.Filled.ContentCopy,
-                    secondaryActionContentDescription = "Duplicate",
+                    secondaryActionContentDescription = "복제",
                     onSecondaryAction = { viewModel.onDuplicateRange() },
                     onDelete = { viewModel.onDeleteRange() },
                     onCancel = null,
@@ -2936,15 +2970,15 @@ private fun TimelineActionBottomBar(
                         val bgRemovalEnabled: Boolean
                         when {
                             removalProgress is com.vibi.shared.ui.timeline.BgmRemovalProgress.Processing -> {
-                                bgRemovalLabel = "Processing"
+                                bgRemovalLabel = "처리 중"
                                 bgRemovalEnabled = false
                             }
                             clip.isBackgroundRemoved -> {
-                                bgRemovalLabel = "Restore"
+                                bgRemovalLabel = "복원"
                                 bgRemovalEnabled = true
                             }
                             else -> {
-                                bgRemovalLabel = "Isolate"
+                                bgRemovalLabel = "목소리만"
                                 bgRemovalEnabled = true
                             }
                         }
@@ -2961,7 +2995,7 @@ private fun TimelineActionBottomBar(
                             onApplySpeed = { viewModel.onApplyRangeSpeed(it) },
                             // secondary = 선택 구간 복제
                             secondaryActionIcon = Icons.Filled.ContentCopy,
-                            secondaryActionContentDescription = "Duplicate",
+                            secondaryActionContentDescription = "복제",
                             onSecondaryAction = { viewModel.onDuplicateRange() },
                             // delete = 선택 구간 삭제
                             onDelete = { viewModel.onDeleteRange() },
@@ -3076,7 +3110,7 @@ private fun AddAudioButton(enabled: Boolean, onClick: () -> Unit) {
         Box(modifier = Modifier.size(26.dp)) {
             Icon(
                 imageVector = Icons.Filled.MusicNote,
-                contentDescription = "Add audio",
+                contentDescription = "오디오 추가",
                 tint = ink,
                 modifier = Modifier.align(Alignment.BottomStart).size(19.dp),
             )
@@ -3172,7 +3206,7 @@ private fun ExportOptionsSheet(
             verticalArrangement = Arrangement.spacedBy(VibiSpacing.xs),
         ) {
             OutlinedButton(
-                modifier = Modifier.fillMaxWidth().height(56.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                 shape = VibiShape.lg,
                 onClick = onSave,
             ) {
@@ -3189,7 +3223,7 @@ private fun ExportOptionsSheet(
                         tint = tokens.onBackgroundPrimary,
                     )
                     Spacer(Modifier.width(VibiSpacing.xs))
-                    Text("Save", style = typo.bodySm)
+                    Text("기기에 저장", style = typo.bodySm)
                     // 현재 편집 상태가 이미 갤러리에 저장됐음을 표시. 편집하면 VM 이 해제(체크 사라짐).
                     if (saved) {
                         Spacer(Modifier.weight(1f))
@@ -3198,7 +3232,7 @@ private fun ExportOptionsSheet(
                 }
             }
             OutlinedButton(
-                modifier = Modifier.fillMaxWidth().height(56.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                 shape = VibiShape.lg,
                 onClick = onShare,
             ) {
@@ -3213,7 +3247,7 @@ private fun ExportOptionsSheet(
                         tint = tokens.onBackgroundPrimary,
                     )
                     Spacer(Modifier.width(VibiSpacing.xs))
-                    Text("Share", style = typo.bodySm)
+                    Text("공유", style = typo.bodySm)
                     if (shared) {
                         Spacer(Modifier.weight(1f))
                         ExportDoneCheck(tokens.accent)
@@ -3867,7 +3901,7 @@ private fun bgmClipLabelText(
             .filter { isBgmRecording(it) }
             .sortedWith(compareBy({ it.createdAt }, { it.id }))
         val idx = ordered.indexOfFirst { it.id == clip.id }
-        return if (idx >= 0) "Recording ${idx + 1}" else "Recording"
+        return if (idx >= 0) "녹음 ${idx + 1}" else "녹음"
     }
     val name = clip.sourceUri.substringAfterLast('/').substringBeforeLast('.')
     return name.take(18)

@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import com.vibi.shared.platform.generateId
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.CoroutineScope
@@ -33,13 +34,14 @@ import platform.darwin.NSObject
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
 @Composable
 actual fun rememberMediaPickerLauncher(
+    onReadFailure: () -> Unit,
     onPicked: (uri: String) -> Unit
 ): () -> Unit {
     val scope = rememberCoroutineScope()
     val delegateHolder = remember { mutableStateOf<PHPickerViewControllerDelegateProtocol?>(null) }
-    return remember(scope, onPicked) {
+    return remember(scope, onPicked, onReadFailure) {
         {
-            presentPhPicker(scope, delegateHolder, onPicked)
+            presentPhPicker(scope, delegateHolder, onReadFailure, onPicked)
         }
     }
 }
@@ -48,6 +50,7 @@ actual fun rememberMediaPickerLauncher(
 private fun presentPhPicker(
     scope: CoroutineScope,
     delegateHolder: androidx.compose.runtime.MutableState<PHPickerViewControllerDelegateProtocol?>,
+    onReadFailure: () -> Unit,
     onPicked: (uri: String) -> Unit,
 ) {
     val config = PHPickerConfiguration().apply {
@@ -74,20 +77,22 @@ private fun presentPhPicker(
 
             provider.loadFileRepresentationForTypeIdentifier(
                 typeIdentifier = UTTypeMovie.identifier
-            ) { tempUrl, error ->
+            ) { tempUrl, _ ->
                 val temp = tempUrl as? NSURL ?: run {
-                    if (error != null) println("[Picker] loadFileRepresentation error=$error")
+                    scope.launch { onReadFailure() }
                     return@loadFileRepresentationForTypeIdentifier
                 }
                 // PHPicker file URL 은 콜백 종료 후 삭제됨 — 동기 이동 필수. 시스템이 곧 지울
                 // 임시 파일이라 우리가 소유권을 가져오는 move 가 안전하고, 같은 볼륨이면 rename(O(1))
                 // 이라 대용량 영상 전체 복사 비용이 사라져 편집 화면 진입이 빨라짐(실패 시 copy 폴백).
-                val permanentPath =
-                    copyToDocumentsRelative(temp, relDir = "picker_media", fallbackExt = "mov", move = true)
+                // 같은 이름의 영상을 선택해도 다른 프로젝트의 원본 파일을 덮어쓰지 않는다.
+                val permanentPath = copyToDocumentsRelative(
+                    temp, relDir = "picker_media/${generateId()}", fallbackExt = "mov", move = true
+                )
                 if (permanentPath != null) {
                     scope.launch { onPicked(permanentPath) }
                 } else {
-                    println("[Picker] copy to documents failed for ${temp.path}")
+                    scope.launch { onReadFailure() }
                 }
             }
         }

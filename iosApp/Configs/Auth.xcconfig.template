@@ -1,3 +1,6 @@
+// 앱 식별자 변경 시 아래 주석을 풀고 값을 지정합니다. 기본값은 com.vibi.ios입니다.
+// PRODUCT_BUNDLE_IDENTIFIER = com.example.vibi
+
 // Copy this file to Auth.xcconfig (committed via .gitignore so secrets stay local)
 // and fill in your real values. xcodegen은 project.yml 의 configFiles 설정을 통해
 // 빌드 시 Info.plist 의 $(KEY) placeholder 를 expand 한다.

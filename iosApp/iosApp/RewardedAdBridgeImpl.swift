@@ -21,14 +21,16 @@ final class RewardedAdBridgeImpl: NSObject, RewardedAdBridge, GADFullScreenConte
         static let unavailable = "unavailable"
     }
 
-    // AdMob iOS 보상형 광고 단위 ID (프로덕션).
-    private let adUnitID = "ca-app-pub-4825847811436125/3906980637"
-
     private var rewardedAd: GADRewardedAd?
     private var callback: ((String) -> Void)?
     private var earned = false
 
     func showRewardedAd(userId: String, callback: @escaping (String) -> Void) {
+        guard let adUnitID = Bundle.main.object(forInfoDictionaryKey: "AdMobRewardedUnitID") as? String,
+              !adUnitID.isEmpty else {
+            callback(Outcome.unavailable)
+            return
+        }
         self.callback = callback
         self.earned = false
 

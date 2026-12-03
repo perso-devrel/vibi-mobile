@@ -2,12 +2,14 @@ package com.vibi.cmp.ui.timeline.sounddeck
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,15 +23,7 @@ import com.vibi.cmp.theme.VibiShape
 import com.vibi.cmp.theme.VibiSpacing
 import com.vibi.shared.ui.timeline.PreviewMode
 
-/**
- * 하단 고정 A/B 미리듣기 바 — "원본" / "내 믹스" 두 segment 토글.
- *
- * "결과 예측 어려움" 페르소나 고통의 직접 해결책. directive 유무와 무관하게 항상 노출 — 사용자가
- * 분리 전에도 토글 affordance 를 인지하도록. 토글은 mixer 의 stem 볼륨 + video segment volume
- * 둘 다 영향 — 상위 TimelineScreen 의 stemSyncKey LaunchedEffect 가 previewMode 를 보고 일괄 처리.
- *
- * pill geometry — DESIGN.md 의 chip 패턴 차용 (rounded.pill, surface-card bg, hairline border).
- */
+/** 타임라인과 전체 화면에서 같은 재생 위치의 원본·편집 소리를 비교한다. */
 @Composable
 fun ABPreviewBar(
     mode: PreviewMode,
@@ -40,6 +34,7 @@ fun ABPreviewBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .selectableGroup()
             .padding(horizontal = VibiSpacing.sm, vertical = VibiSpacing.xxs)
             .clip(VibiShape.pill)
             .background(tokens.panelBg)
@@ -49,13 +44,13 @@ fun ABPreviewBar(
         horizontalArrangement = Arrangement.spacedBy(VibiSpacing.xxs),
     ) {
         SegmentChip(
-            label = "Original",
+            label = "원본 소리",
             selected = mode == PreviewMode.ORIGINAL,
             onClick = { if (mode != PreviewMode.ORIGINAL) onToggle() },
             modifier = Modifier.weight(1f),
         )
         SegmentChip(
-            label = "My mix",
+            label = "편집한 소리",
             selected = mode == PreviewMode.MIX,
             onClick = { if (mode != PreviewMode.MIX) onToggle() },
             modifier = Modifier.weight(1f),
@@ -74,10 +69,10 @@ private fun SegmentChip(
     val typo = LocalVibiTypography.current
     Box(
         modifier = modifier
-            .height(VibiSpacing.xxl)
+            .heightIn(min = 48.dp)
             .clip(VibiShape.pill)
             .background(if (selected) tokens.accent else tokens.panelBg)
-            .clickable { onClick() },
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(

@@ -20,6 +20,7 @@ import platform.AVFAudio.AVAudioPlayerDelegateProtocol
 import platform.AVFAudio.AVAudioSession
 import platform.AVFAudio.AVAudioSessionCategoryPlayback
 import platform.AVFAudio.setActive
+import platform.Foundation.NSError
 import platform.Foundation.NSURL
 import platform.darwin.NSObject
 
@@ -64,14 +65,10 @@ private class IosAudioPreviewerHandle(
     /** 위치 polling job — play 마다 새로 시작, stop/finish 시 cancel. */
     private var pollJob: Job? = null
 
-    fun dispose() {
-        cancelPoll()
-        localPlayer?.let {
-            it.delegate = null
-            it.stop()
-        }
-        deleteLastTemp()
-    }
+    private var playbackRange: PreviewRange? = null
+    private var loadJob: Job? = null
+
+    fun dispose() = stop()
 
     private fun deleteLastTemp() {
         lastTempPath?.let { deleteCachedAudio(it) }
@@ -83,7 +80,9 @@ private class IosAudioPreviewerHandle(
         pollJob = null
     }
 
-    override fun play(url: String, volume: Float, rate: Float, onComplete: () -> Unit) {
+    override fun play(url: String, volume: Float, rate: Float, range: PreviewRange?, onComplete: (PreviewOutcome) -> Unit) {
+        stop()
+        playbackRange = range
         runCatching {
             val session = AVAudioSession.sharedInstance()
             session.setCategory(AVAudioSessionCategoryPlayback, null)
@@ -97,22 +96,22 @@ private class IosAudioPreviewerHandle(
 
         if (!isRemote) {
             val fileUrl = resolveStoredUriToFileUrl(absoluteUrl) ?: run {
-                println("[AudioPreviewer] cannot resolve local: $absoluteUrl")
+                onComplete(PreviewOutcome.FAILED)
                 return
             }
-            startWithFile(fileUrl, clampedVol, clampedRate, absoluteUrl, onComplete)
+            startWithFile(fileUrl, clampedVol, clampedRate, onComplete)
             return
         }
 
-        scope.launch {
+        loadJob = scope.launch {
             val tempPath = downloadAudioToCache(absoluteUrl, prefix = "preview") ?: run {
-                println("[AudioPreviewer] download failed: $absoluteUrl")
+                onComplete(PreviewOutcome.FAILED)
                 return@launch
             }
             // 새 임시 파일로 교체 — 이전 파일 삭제.
             deleteLastTemp()
             lastTempPath = tempPath
-            startWithFile(NSURL.fileURLWithPath(tempPath), clampedVol, clampedRate, absoluteUrl, onComplete)
+            startWithFile(NSURL.fileURLWithPath(tempPath), clampedVol, clampedRate, onComplete)
         }
     }
 
@@ -120,19 +119,14 @@ private class IosAudioPreviewerHandle(
         fileUrl: NSURL,
         clampedVol: Float,
         clampedRate: Float,
-        absoluteUrl: String,
-        onComplete: () -> Unit,
+        onComplete: (PreviewOutcome) -> Unit,
     ) {
         val player = runCatching {
             AVAudioPlayer(contentsOfURL = fileUrl, error = null)
         }.getOrNull() ?: run {
-            println("[AudioPreviewer] AVAudioPlayer init failed: $absoluteUrl")
+            stop()
+            onComplete(PreviewOutcome.FAILED)
             return
-        }
-        cancelPoll()
-        localPlayer?.let {
-            it.delegate = null
-            it.stop()
         }
         player.enableRate = true
         player.volume = clampedVol
@@ -142,18 +136,41 @@ private class IosAudioPreviewerHandle(
                 player: AVAudioPlayer,
                 successfully: Boolean,
             ) {
+                if (delegateRef !== this) return
+                player.delegate = null
+                delegateRef = null
                 cancelPoll()
                 progress.longValue = 0L
-                onComplete()
+                if (!successfully) duration.longValue = 0L
+                onComplete(if (successfully) PreviewOutcome.FINISHED else PreviewOutcome.FAILED)
+            }
+
+            override fun audioPlayerDecodeErrorDidOccur(player: AVAudioPlayer, error: NSError?) {
+                if (delegateRef !== this) return
+                stop()
+                onComplete(PreviewOutcome.FAILED)
             }
         }
         delegateRef = delegate
         player.delegate = delegate
         player.prepareToPlay()
-        duration.longValue = (player.duration * 1000.0).toLong().coerceAtLeast(0L)
-        progress.longValue = 0L
-        player.play()
+        val sourceDurationMs = (player.duration * 1000.0).toLong().coerceAtLeast(0L)
+        val startMs = playbackRange?.startMs ?: 0L
+        val endMs = playbackRange?.endMs?.coerceAtMost(sourceDurationMs) ?: sourceDurationMs
+        if (playbackRange != null && startMs >= endMs) {
+            stop()
+            onComplete(PreviewOutcome.FAILED)
+            return
+        }
+        duration.longValue = endMs
+        player.currentTime = startMs / 1000.0
+        progress.longValue = startMs
         localPlayer = player
+        if (!player.play()) {
+            stop()
+            onComplete(PreviewOutcome.FAILED)
+            return
+        }
         // poll currentTime — UI playhead 갱신용. 50ms 해상도면 60fps 슬라이더 따라가기 충분.
         // currentTime 이 같은 ms 로 truncate 되는 tick 은 write 스킵 — MutableLongState 는 항상
         // 동일값에도 알림이 안 가지만, 명시적 가드로 의도가 명확하고 향후 State 종류 바꿔도 안전.
@@ -162,17 +179,27 @@ private class IosAudioPreviewerHandle(
             while (isActive) {
                 val p = localPlayer ?: break
                 val now = (p.currentTime * 1000.0).toLong().coerceAtLeast(0L)
+                if (playbackRange != null && now >= endMs) {
+                    stop()
+                    onComplete(PreviewOutcome.FINISHED)
+                    return@launch
+                }
                 if (now != lastWritten) {
                     progress.longValue = now
                     lastWritten = now
                 }
                 if (!p.playing) break
-                delay(50)
+                val waitMs = if (playbackRange == null) 50L
+                    else ((endMs - now) / clampedRate.toDouble()).toLong().coerceIn(1L, 50L)
+                delay(waitMs)
             }
         }
     }
 
     override fun stop() {
+        playbackRange = null
+        loadJob?.cancel()
+        loadJob = null
         cancelPoll()
         localPlayer?.let {
             it.delegate = null
@@ -188,7 +215,7 @@ private class IosAudioPreviewerHandle(
     override fun seekTo(ms: Long) {
         val p = localPlayer ?: return
         val total = duration.longValue
-        val target = if (total > 0L) ms.coerceIn(0L, total) else ms.coerceAtLeast(0L)
+        val target = if (total > 0L) ms.coerceIn(playbackRange?.startMs ?: 0L, total) else ms.coerceAtLeast(0L)
         p.currentTime = target / 1000.0
         progress.longValue = target
     }

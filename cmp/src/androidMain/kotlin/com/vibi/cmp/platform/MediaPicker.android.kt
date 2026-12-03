@@ -17,6 +17,7 @@ import java.util.UUID
 
 @Composable
 actual fun rememberMediaPickerLauncher(
+    onReadFailure: () -> Unit,
     onPicked: (uri: String) -> Unit
 ): () -> Unit {
     val scope = rememberCoroutineScope()
@@ -33,7 +34,7 @@ actual fun rememberMediaPickerLauncher(
             // 깨진 드래프트가 되므로, iOS picker 와 동일하게 성공(영속 경로 non-null)일 때만 onPicked.
             scope.launch {
                 val persistent = withContext(Dispatchers.IO) { copyPickedToFiles(appContext, uri) }
-                if (persistent != null) onPicked(persistent)
+                if (persistent != null) onPicked(persistent) else onReadFailure()
             }
         }
     }

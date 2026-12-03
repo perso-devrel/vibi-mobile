@@ -37,5 +37,6 @@ expect fun VideoPlayer(
     seekToMs: Long? = null,
     onPositionChanged: (Long) -> Unit = {},
     onEnded: () -> Unit = {},
+    missingSourceContent: @Composable (String, Modifier) -> Unit,
     modifier: Modifier = Modifier
 )
